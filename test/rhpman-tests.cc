@@ -3,9 +3,20 @@
 #include "rhpman-tests.h"
 #include "ns3/callback.h"
 
+// These tests poke at RhpmanApp internals. clang flags redefining a keyword
+// (-Wkeyword-macro, an error under ns-3 warnings-as-errors), so the test-only
+// access hack is scoped to these two includes.
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wkeyword-macro"
+#endif
 #define private public
 #include "../model/dataItem.h"
 #include "../model/rhpman.h"
+#undef private
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 
 using namespace ns3;
 using namespace rhpman;

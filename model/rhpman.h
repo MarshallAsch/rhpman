@@ -199,7 +199,7 @@ class RhpmanApp : public Application {
   Stats stats;
 
   // things that the node is needed for
-  Ptr<EnergySource> energySource;
+  Ptr<energy::EnergySource> energySource;
 
   void StartApplication() override;
   void StopApplication() override;

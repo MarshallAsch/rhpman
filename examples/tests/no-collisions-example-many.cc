@@ -37,7 +37,6 @@
 #include "ns3/ipv4-interface-container.h"
 #include "ns3/ipv4-routing-helper.h"
 #include "ns3/ipv6-address-helper.h"
-#include "ns3/log-macros-enabled.h"
 #include "ns3/log.h"
 #include "ns3/mobility-helper.h"
 #include "ns3/mobility-model.h"
@@ -52,7 +51,6 @@
 #include "ns3/yans-wifi-helper.h"
 
 #include "ns3/energy-module.h"
-#include "ns3/li-ion-energy-source.h"
 #include "ns3/wifi-radio-energy-model-helper.h"
 
 //#include "logging.h"
@@ -92,7 +90,7 @@ int main(int argc, char* argv[]) {
   mobilityHelper.SetMobilityModel("ns3::ConstantPositionMobilityModel");
   mobilityHelper.Install(allAdHocNodes);
 
-  YansWifiPhyHelper wifiPhy = YansWifiPhyHelper::Default();
+  YansWifiPhyHelper wifiPhy;
   wifiPhy.SetPcapDataLinkType(YansWifiPhyHelper::DLT_IEEE802_11_RADIO);
 
   auto wifiChannel = YansWifiChannelHelper::Default();
@@ -118,15 +116,14 @@ int main(int argc, char* argv[]) {
   /** Energy Model **/
   /***************************************************************************/
   /* energy source */
-  LiIonEnergySourceHelper liIonSourceHelper;
-  // configure energy source
-  // install source
-  EnergySourceContainer sources = liIonSourceHelper.Install(allAdHocNodes);
+  // Li-ion battery (GenericBatteryModel, Panasonic CGR18650DA preset)
+  energy::EnergySourceContainer sources = InstallLiIonEnergySource(allAdHocNodes);
   /* device energy model */
   WifiRadioEnergyModelHelper radioEnergyHelper;
   // configure radio energy model
   // install device model
-  DeviceEnergyModelContainer deviceModels = radioEnergyHelper.Install(adhocDevices, sources);
+  energy::DeviceEnergyModelContainer deviceModels =
+      radioEnergyHelper.Install(adhocDevices, sources);
   /***************************************************************************/
 
   InternetStackHelper internet;

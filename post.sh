@@ -38,6 +38,7 @@ cat example_res.txt >> results.txt
 
 
 
-mkdir -p /output
-mv results.txt /output/results.txt
+OUTPUT_DIR="${OUTPUT_DIR:-/output}"
+mkdir -p "$OUTPUT_DIR"
+mv results.txt "$OUTPUT_DIR/results.txt"
 exit $exit_status

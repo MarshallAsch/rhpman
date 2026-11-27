@@ -1,38 +1,72 @@
 # Run build-ns3
 name: build-ns3
 
-on: 
+on:
   push:
     paths:
       - '**.cc'
       - '**.h'
-      - '**/wscript'
+      - '**.proto'
+      - '**/CMakeLists.txt'
       - 'pre.sh'
       - 'post.sh'
+      - '.github/workflows/ns3-build.yml'
   pull_request:
     paths:
       - '**.cc'
       - '**.h'
-      - '**/wscript'
+      - '**.proto'
+      - '**/CMakeLists.txt'
       - 'pre.sh'
       - 'post.sh'
+      - '.github/workflows/ns3-build.yml'
+
+# marshallasch/ns3-action only has images up to ns-3.35, so ns-3 is
+# downloaded and built directly here.
+env:
+  NS3_VERSION: '3.49'
 
 jobs:
   build-on-ns3:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v3
-    - name: ns3 build
-      uses: marshallasch/ns3-action@32.3
+    - uses: actions/checkout@v4
       with:
-        location: 'contrib'
-        pre_run: 'pre.sh'
-        post_run: 'post.sh'
-        sim_name: 'rhpman-example'
-        sim_args: '--runTime=120'
-    - name: Archive code coverage results
-      uses: actions/upload-artifact@v3
+        path: rhpman
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends g++ cmake ninja-build python3 \
+          libsqlite3-dev libxml2-dev
+        sudo bash rhpman/pre.sh
+
+    - name: Download ns-3
+      run: |
+        wget -q https://www.nsnam.org/releases/ns-${NS3_VERSION}.tar.bz2
+        tar xjf ns-${NS3_VERSION}.tar.bz2
+        mv rhpman ns-${NS3_VERSION}/contrib/rhpman
+
+    - name: ns3 build
+      working-directory: ns-${{ env.NS3_VERSION }}
+      run: |
+        ./ns3 configure --enable-examples --enable-tests -d debug
+        ./ns3 build
+
+    - name: Run the simulation
+      working-directory: ns-${{ env.NS3_VERSION }}
+      run: ./ns3 run --no-build 'rhpman-example --runTime=120'
+
+    - name: Run the tests
+      working-directory: ns-${{ env.NS3_VERSION }}
+      env:
+        OUTPUT_DIR: ${{ github.workspace }}/output
+      run: ./contrib/rhpman/post.sh
+
+    - name: Archive test results
+      if: always()
+      uses: actions/upload-artifact@v4
       with:
         name: test-results
-        path: /output/results.txt
+        path: output/results.txt

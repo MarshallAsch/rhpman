@@ -3,7 +3,7 @@
 [![Create Docker Container](https://github.com/MarshallAsch/rhpman/actions/workflows/deployment.yml/badge.svg)](https://github.com/MarshallAsch/rhpman/actions/workflows/deployment.yml)
 ![GitHub](https://img.shields.io/github/license/marshallasch/rhpman?style=plastic)
 ![Lines of code](https://img.shields.io/tokei/lines/github/marshallasch/rhpman?style=plastic)
-![NS3 version](https://img.shields.io/badge/NS--3-3.32-blueviolet?style=plastic)
+![NS3 version](https://img.shields.io/badge/NS--3-3.49-blueviolet?style=plastic)
 [![DOI](https://zenodo.org/badge/329723579.svg)](https://zenodo.org/badge/latestdoi/329723579)
 
 
@@ -47,24 +47,27 @@ Reproducibility is key in simulation studies, so here's how to build the
 project!
 
  1. This module makes use of [Google protocol buffers] for the network serialization
-    install the `protoc` code generator for C++ on your system. [instructions](https://grpc.io/docs/protoc-installation/)
-  
- 2. Make sure that you have a C++ compiler that has support for at least c++11, and all of the dependencies to install ns-3 installed on your system (see https://www.nsnam.org/wiki/Installation for ns-3 installation instructions)
+    install the `protoc` code generator and the protobuf C++ library on your system
+    (e.g. `apt install protobuf-compiler libprotobuf-dev` or `brew install protobuf`).
+    [instructions](https://grpc.io/docs/protoc-installation/)
 
- 3. Download and build copy of the ns-3.32 all-in-one distribution.
+ 2. Make sure that you have a C++ compiler and the other dependencies required by
+    ns-3.49 installed on your system (g++ >= 11.1 or clang++ >= 17, CMake >= 3.25,
+    Python >= 3.10; see https://www.nsnam.org/docs/installation/html/ for the ns-3
+    installation instructions).
+
+ 3. Download a copy of the ns-3.49 release.
 
     ```sh
-    wget https://www.nsnam.org/release/ns-allinone-3.32.tar.bz2
-    tar xjvf ns-allinone-3.32.tar.bz2
-    cd ns-allinone-3.32
-    python3 ./build.py --enable-examples --enable-tests
+    wget https://www.nsnam.org/releases/ns-3.49.tar.bz2
+    tar xjvf ns-3.49.tar.bz2
     ```
 
- 4. Change directories to the `contrib/` folder of the ns-3.32 source
+ 4. Change directories to the `contrib/` folder of the ns-3.49 source
     distribution.
 
     ```sh
-    cd ns-3.32/contrib/
+    cd ns-3.49/contrib/
     ```
 
  5. Clone this repository.
@@ -73,42 +76,42 @@ project!
     git clone git@github.com:marshallasch/rhpman.git
     ```
 
- 6. Change directory back to the `ns-3.32` folder of the source distribution
-   and re configure the module through the `waf` tool. 
+ 6. Change directory back to the `ns-3.49` folder of the source distribution
+   and configure and build ns-3 (including this module) with the `ns3` tool.
 
    ```sh
    cd ..
-   ./waf configure --enable-tests --enable-examples
+   ./ns3 configure --enable-tests --enable-examples
+   ./ns3 build
    ```
 
- 7. Change directory back to the `ns-3.32` folder of the source distribution
-   and run this simulation through the `waf` tool. This will compile the
-   simulation code and start executing the code.
+ 7. From the `ns-3.49` folder run the simulation through the `ns3` tool.
 
    ```sh
-   cd ..
-   ./waf --run 'rhpman-example'
+   ./ns3 run 'rhpman-example'
    ```
+
+ 8. The unit tests can be run with `./test.py -s rhpman`.
 
 ## Running the simulation
 
 If you're familiar with ns-3, then you should know that the simulation is run
-via the `waf` build tool. Arguments to this program *must* be part of the same
-string that is passed to `./waf --run` (that's just how it works :shrug:).
+via the `ns3` build tool. Arguments to this program *must* be part of the same
+string that is passed to `./ns3 run` (that's just how it works :shrug:).
 
 Every parameter of the simulation is configurable. Run the following to see
 all the configurable parameters. The default values are as described in the
 RHPMAN paper cited at the top of this document.
 
 ```
-./waf --run 'rhpman-example --printHelp'  # <-- mind the quotes!
+./ns3 run 'rhpman-example --printHelp'  # <-- mind the quotes!
 ```
 
-You can view an animation of the simulation using `NetAnim`, which is included
-with the ns-3 all-in-one distribution. To do so, run the following:
+You can view an animation of the simulation using `NetAnim`, which is
+available from https://gitlab.com/nsnam/netanim. To do so, run the following:
 
 ```
-./waf --run 'rhpman-example --animation-xml=path/to/rhpman.xml
+./ns3 run 'rhpman-example --animation-xml=path/to/rhpman.xml'
 ```
 
 This will generate an XML file at the specified path. You can then open this
@@ -145,7 +148,7 @@ There are two ways that the docker container can be used:
 
 The interactive shell will put you in the ns-3 root directory.
 Depending on which docker image tag is used ns-3 can either be built in debug mode or optimized mode.
-Then the ./waf command can be run manually.
+Then the ./ns3 command can be run manually.
 
 ```bash
 docker run --rm -it marshallasch/rhpman:optimized bash
@@ -155,7 +158,7 @@ docker run --rm -it marshallasch/rhpman:optimized bash
 ### To run ns-3 simulations
 
 If anything other than `bash` is given as the command to the Docker container then the command will
-be passed to `./waf --run "rhpman-example <command>"` to run a simulation using the flags.
+be passed to `./ns3 run "rhpman-example <command>"` to run a simulation using the flags.
 
 ```bash
 docker run --rm marshallasch/rhpman:optimized --printHelp

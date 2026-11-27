@@ -34,6 +34,7 @@
 #include "ns3/applications-module.h"
 #include "ns3/attribute.h"
 #include "ns3/core-module.h"
+#include "ns3/energy-source-container.h"
 #include "ns3/node-container.h"
 #include "ns3/object-base.h"
 #include "ns3/object-factory.h"
@@ -65,6 +66,12 @@ class RhpmanAppHelper {
   Ptr<Application> createAndInstallApp(Ptr<Node> node) const;
   ObjectFactory m_factory;
 };
+
+/// \brief Installs a Li-ion battery on each node and aggregates the resulting
+///     EnergySourceContainer to the node (RhpmanApp looks it up from there).
+///     ns-3.46 removed LiIonEnergySource; this uses GenericBatteryModel with the
+///     Panasonic CGR18650DA Li-ion preset, the same cell the old model was based on.
+energy::EnergySourceContainer InstallLiIonEnergySource(NodeContainer nodes);
 
 };  // namespace rhpman
 

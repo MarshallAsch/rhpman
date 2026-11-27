@@ -62,7 +62,7 @@ TypeId DataAccess::GetTypeId() {
               "Role",
               "The initial role of this app",
               EnumValue(Role::CONSUMER_ONLY),
-              MakeEnumAccessor(&DataAccess::m_role),
+              MakeEnumAccessor<Role>(&DataAccess::m_role),
               MakeEnumChecker<
                   Role>(Role::OWNER, "Role::OWNER", Role::CONSUMER_ONLY, "Role::CONSUMER_ONLY"))
           .AddAttribute(

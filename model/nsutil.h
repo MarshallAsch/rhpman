@@ -35,10 +35,10 @@ namespace rhpman {
 using namespace ns3;
 
 /// \brief User defined literal for time values in seconds.
-ns3::Time operator"" _sec(const long double seconds);
+ns3::Time operator""_sec(const long double seconds);
 
 /// \brief User defined literal for time values in minutes.
-ns3::Time operator"" _min(const long double minutes);
+ns3::Time operator""_min(const long double minutes);
 
 /// \brief Routing type to use for the simulation.
 ///   Supported values are DSDV and AODV.

@@ -27,12 +27,12 @@ namespace rhpman {
 using namespace ns3;
 
 // User defined literal for time values in seconds.
-ns3::Time operator"" _sec(const long double seconds) {
+ns3::Time operator""_sec(const long double seconds) {
   return ns3::Time::FromDouble(seconds, ns3::Time::Unit::S);
 }
 
 /// User defined literal for time values in minutes.
-ns3::Time operator"" _min(const long double minutes) {
+ns3::Time operator""_min(const long double minutes) {
   return ns3::Time::FromDouble(minutes, ns3::Time::Unit::MIN);
 }
 

@@ -5,7 +5,7 @@
 #   of the lab group as an example. This should be run from outside of the ns3 folder, currently in an example folder
 #
 #  /
-#      ns-3-allinone/
+#      ns-3.49/
 #          .....
 #      experiment/
 #          simulation.py
@@ -29,7 +29,7 @@ from datetime import timedelta
 num_runs = 30
 
 experimentName = os.environ.get('NS3_EXPERIMENT', 'rhpman_v6')
-ns_path = os.environ.get('NS3_ROOT', '../allinone2/ns-3.32')
+ns_path = os.environ.get('NS3_ROOT', '../ns-3.49')
 script = os.environ.get('NS3_SCRIPT', 'rhpman-example')
 discord_url = os.environ.get('DISCORD_URL')
 results_path = os.environ.get('RESULTS_DIR', os.getcwd())

@@ -36,6 +36,7 @@
 #include "ns3/pointer.h"
 #include "ns3/udp-socket-factory.h"
 
+#include "ns3/generic-battery-model.h"
 #include "ns3/wifi-radio-energy-model.h"
 
 #include "logging.h"
@@ -220,15 +221,15 @@ void RhpmanApp::StartApplication() {
   model->SetEnergyDepletionCallback(MakeCallback(&RhpmanApp::PowerLossHandler, this));
   model->SetEnergyRechargedCallback(MakeCallback(&RhpmanApp::PowerRechargedHandler, this));
 
-  if (m_socket_recv == 0) {
+  if (m_socket_recv == nullptr) {
     m_socket_recv = SetupSocket(APPLICATION_PORT, 0);
   }
 
-  if (m_neighborhood_socket == 0) {
+  if (m_neighborhood_socket == nullptr) {
     m_neighborhood_socket = SetupSocket(APPLICATION_PORT, m_neighborhoodHops);
   }
 
-  if (m_election_socket == 0) {
+  if (m_election_socket == nullptr) {
     m_election_socket = SetupSocket(APPLICATION_PORT, m_electionNeighborhoodHops);
   }
 
@@ -259,19 +260,19 @@ void RhpmanApp::StopApplication() {
     NS_LOG_DEBUG("Ignoring RhpmanApp::StopApplication on already stopped instance");
   }
 
-  if (m_socket_recv != 0) {
+  if (m_socket_recv != nullptr) {
     DestroySocket(m_socket_recv);
-    m_socket_recv = 0;
+    m_socket_recv = nullptr;
   }
 
-  if (m_neighborhood_socket != 0) {
+  if (m_neighborhood_socket != nullptr) {
     DestroySocket(m_neighborhood_socket);
-    m_neighborhood_socket = 0;
+    m_neighborhood_socket = nullptr;
   }
 
-  if (m_election_socket != 0) {
+  if (m_election_socket != nullptr) {
     DestroySocket(m_election_socket);
-    m_election_socket = 0;
+    m_election_socket = nullptr;
   }
 
   m_state = State::STOPPED;
@@ -545,7 +546,9 @@ static rhpman::packets::Message ParsePacket(const Ptr<Packet> packet) {
   packet->CopyData(payload, size);
 
   rhpman::packets::Message message;
-  message.ParseFromArray(payload, size);
+  if (!message.ParseFromArray(payload, size)) {
+    NS_LOG_WARN("Failed to parse the received packet as an RHPMAN message");
+  }
   delete[] payload;
 
   return message;
@@ -1013,7 +1016,7 @@ void RhpmanApp::SendStorage(uint32_t nodeID, StorageType type, bool stepUp) {
 }
 
 void RhpmanApp::Setup() {
-  energySource = GetNode()->GetObject<EnergySourceContainer>()->Get(0);
+  energySource = GetNode()->GetObject<energy::EnergySourceContainer>()->Get(0);
   m_address = GetID();
 }
 // ================================================
@@ -1022,7 +1025,15 @@ void RhpmanApp::Setup() {
 
 double RhpmanApp::GetWeightedStorageSpace() const { return m_ws * m_storage.PercentFree(); }
 
-double RhpmanApp::GetEnergyLevel() const { return energySource->GetEnergyFraction(); }
+double RhpmanApp::GetEnergyLevel() const {
+  // EnergySource::GetEnergyFraction() is documented as [0, 1], but
+  // GenericBatteryModel (which replaced LiIonEnergySource in ns-3.46) returns
+  // its state of charge as a percentage, so normalise it back to [0, 1].
+  if (DynamicCast<energy::GenericBatteryModel>(energySource) != nullptr) {
+    return energySource->GetEnergyFraction() / 100.0;
+  }
+  return energySource->GetEnergyFraction();
+}
 double RhpmanApp::GetWeightedEnergyLevel() const { return m_we * GetEnergyLevel(); }
 
 double RhpmanApp::CalculateElectionFitness() const {

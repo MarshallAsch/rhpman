@@ -26,27 +26,27 @@
 //#include "ns3/core-module.h"
 
 /// User defined literal for metric lengths.
-constexpr int32_t operator"" _meters(const unsigned long long meters) {
+constexpr int32_t operator""_meters(const unsigned long long meters) {
   return static_cast<int32_t>(meters);
 }
-constexpr double operator"" _meters(const long double meters) { return meters; }
+constexpr double operator""_meters(const long double meters) { return meters; }
 
 /// User defined literal for unit measures in seconds.
-constexpr double operator"" _seconds(const long double seconds) { return seconds; }
+constexpr double operator""_seconds(const long double seconds) { return seconds; }
 
 /// User defined literal for minute measures, auto converted to seconds.
-constexpr double operator"" _minutes(const long double minutes) { return minutes * 60; }
+constexpr double operator""_minutes(const long double minutes) { return minutes * 60; }
 
 /// User defined literal for meters/second velocities.
-constexpr double operator"" _mps(const long double mps) { return mps; }
+constexpr double operator""_mps(const long double mps) { return mps; }
 
 /// User defined literal for byte counts.
-constexpr int32_t operator"" _b(const unsigned long long bytes) {
+constexpr int32_t operator""_b(const unsigned long long bytes) {
   return static_cast<int32_t>(bytes);
 }
 
 /// User defined literal for percentages.
-constexpr double operator"" _percent(const long double num) { return num / 100.0; }
+constexpr double operator""_percent(const long double num) { return num / 100.0; }
 
 template <typename T>
 std::ostream& operator<<(std::ostream& os, const std::vector<T>& vec) {

@@ -4,7 +4,6 @@
 
 #include "stats-tests.h"
 
-#define private public
 #include "../model/rhpman-stats.h"
 
 using namespace ns3;

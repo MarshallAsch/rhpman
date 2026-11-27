@@ -26,6 +26,7 @@
 #include "ns3/core-module.h"
 #include "ns3/double.h"
 #include "ns3/enum.h"
+#include "ns3/generic-battery-model-helper.h"
 #include "ns3/node-container.h"
 #include "ns3/object-base.h"
 #include "ns3/object-factory.h"
@@ -63,6 +64,25 @@ Ptr<Application> RhpmanAppHelper::createAndInstallApp(Ptr<Node> node) const {
   Ptr<Application> app = m_factory.Create<Application>();
   node->AddApplication(app);
   return app;
+}
+
+energy::EnergySourceContainer InstallLiIonEnergySource(NodeContainer nodes) {
+  // Set the preset values on the helper and install through the base
+  // EnergySourceHelper::Install, which (unlike the preset overload) aggregates
+  // the EnergySourceContainer to each node.
+  const auto& preset = energy::g_batteryPreset[energy::PANASONIC_CGR18650DA_LION];
+  GenericBatteryModelHelper batteryHelper;
+  batteryHelper.Set("FullVoltage", DoubleValue(preset.vFull));
+  batteryHelper.Set("MaxCapacity", DoubleValue(preset.qMax));
+  batteryHelper.Set("NominalVoltage", DoubleValue(preset.vNom));
+  batteryHelper.Set("NominalCapacity", DoubleValue(preset.qNom));
+  batteryHelper.Set("ExponentialVoltage", DoubleValue(preset.vExp));
+  batteryHelper.Set("ExponentialCapacity", DoubleValue(preset.qExp));
+  batteryHelper.Set("InternalResistance", DoubleValue(preset.internalResistance));
+  batteryHelper.Set("TypicalDischargeCurrent", DoubleValue(preset.typicalCurrent));
+  batteryHelper.Set("CutoffVoltage", DoubleValue(preset.cuttoffVoltage));
+  batteryHelper.Set("BatteryType", EnumValue(preset.batteryType));
+  return batteryHelper.EnergySourceHelper::Install(nodes);
 }
 
 }  // namespace rhpman

@@ -9,7 +9,7 @@ elif [[ "$1" == "sem" ]]; then
     contrib/rhpman/simulation.py
     exit $?
 else
-    echo "run waf and pass through all flags '$@'"
-    ./waf --run "rhpman-example $@"
+    echo "run ns3 and pass through all flags '$@'"
+    ./ns3 run "rhpman-example $@"
     exit $?
 fi
