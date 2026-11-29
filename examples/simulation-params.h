@@ -115,6 +115,9 @@ class SimulationParameters {
   rhpman::RoutingType routingProtocol;
   /// The radius of connectivity for each node.
   double wifiRadius;
+  /// The radio propagation model: "disk" (ideal range-only disk of
+  /// wifiRadius) or "ns3" (ns-3 default LogDistance loss plus the range cutoff).
+  std::string radioModel;
   /// The path on disk to output the NetAnim trace XML file for visualizing the
   /// results of the simulation.
   std::string netanimTraceFilePath;

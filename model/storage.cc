@@ -33,9 +33,22 @@ bool Storage::StoreItem(std::shared_ptr<DataItem> data) {
   // make sure there are not too many items being stored and that the item is not already stored
   if (m_storage.size() >= m_storageSpace || m_storage.count(data->getID()) == 1) return false;
   m_storage[data->getID()] = data;
+  m_order.push_back(data->getID());
 
   return true;
 }
+
+bool Storage::ReplaceItem(std::shared_ptr<DataItem> data) {
+  if (!HasItem(data->getID())) return StoreItem(data);
+
+  m_storage[data->getID()] = data;
+  m_order.remove(data->getID());
+  m_order.push_back(data->getID());
+
+  return true;
+}
+
+uint64_t Storage::GetOldestID() const { return m_order.empty() ? 0 : m_order.front(); }
 
 void Storage::Init(uint32_t capacity) {
   m_storageSpace = capacity;
@@ -43,10 +56,8 @@ void Storage::Init(uint32_t capacity) {
 }
 
 // this will return a pointer to the data item if it is found or NULL if it is not
-std::shared_ptr<DataItem> Storage::GetItem(uint64_t dataID) {
-  // auto found = std::shared_ptr<DataItem>(nullptr);
-
-  return HasItem(dataID) ? m_storage[dataID] : std::shared_ptr<DataItem>(nullptr);
+std::shared_ptr<DataItem> Storage::GetItem(uint64_t dataID) const {
+  return HasItem(dataID) ? m_storage.at(dataID) : std::shared_ptr<DataItem>(nullptr);
 }
 
 bool Storage::HasItem(uint64_t dataID) const { return m_storage.count(dataID) == 1; }
@@ -55,12 +66,16 @@ bool Storage::HasItem(uint64_t dataID) const { return m_storage.count(dataID) ==
 bool Storage::RemoveItem(uint64_t dataID) {
   bool found = m_storage.count(dataID) == 1;
   m_storage.erase(dataID);
+  m_order.remove(dataID);
 
   return found;
 }
 
 // this will empty all data items from storage
-void Storage::ClearStorage() { m_storage.clear(); }
+void Storage::ClearStorage() {
+  m_storage.clear();
+  m_order.clear();
+}
 
 std::vector<std::shared_ptr<DataItem>> Storage::GetAll() const {
   std::vector<std::shared_ptr<DataItem>> items;

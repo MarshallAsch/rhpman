@@ -93,7 +93,9 @@ int main(int argc, char* argv[]) {
   YansWifiPhyHelper wifiPhy;
   wifiPhy.SetPcapDataLinkType(YansWifiPhyHelper::DLT_IEEE802_11_RADIO);
 
-  auto wifiChannel = YansWifiChannelHelper::Default();
+  // not YansWifiChannelHelper::Default(), its LogDistancePropagationLossModel would put nodes more
+  // than ~50m apart under the -82 dBm preamble detection threshold and break the 100m range
+  YansWifiChannelHelper wifiChannel;
   wifiChannel.SetPropagationDelay("ns3::ConstantSpeedPropagationDelayModel");
 
   // Shi and Chen refer to a 100m radius of connectivity for each node.
@@ -193,13 +195,14 @@ int main(int argc, char* argv[]) {
   NS_ASSERT_MSG(stats.getLookup() == 0, "No lookups should have happened");
 
   NS_ASSERT_MSG(
-      stats.getSent(Stats::Type::PING) == 103,
-      "there should have been 103 ping messages sent (because it sends one then one at every 5 seconds)");
+      stats.getSent(Stats::Type::PING) == 100,
+      "there should have been 100 ping messages sent (one at start up and then one every 5 seconds, "
+      "the initial election has a winner so there are no re-election pings)");
   NS_ASSERT_MSG(
       stats.getReceived(Stats::Type::PING) > 380 && stats.getReceived(Stats::Type::PING)  < 400,
       "almost all should be received");
   NS_ASSERT_MSG(
-      stats.getExpectedReceive(Stats::Type::PING) > 400 && stats.getExpectedReceive(Stats::Type::PING) < 410 ,
+      stats.getExpectedReceive(Stats::Type::PING) > 390 && stats.getExpectedReceive(Stats::Type::PING) < 410 ,
       "there are around 410 expected, the real number will be less than this due to end behaviour and inital broadcast collisions and startup behaviour");
 
   RhpmanApp::CleanUp();

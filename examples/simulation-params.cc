@@ -69,6 +69,7 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   // Link and network parameters.
   std::string optRoutingProtocol = "dsdv";
   double optWifiRadius = 100.0_meters;
+  std::string optRadioModel = "disk";
 
   // RHPMAN app parameters.
   double optCarryingThreshold = 0.6;
@@ -252,6 +253,11 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
 
   cmd.AddValue("routing", "One of either 'DSDV' or 'AODV'", optRoutingProtocol);
   cmd.AddValue("wifiRadius", "The radius of connectivity for each node in meters", optWifiRadius);
+  cmd.AddValue(
+      "radioModel",
+      "Radio propagation model; 'disk' (ideal disk of wifiRadius) or 'ns3' (ns-3 default "
+      "LogDistance loss with the wifiRadius cutoff)",
+      optRadioModel);
   // cmd.AddValue("animationXml", "Output file path for NetAnim trace file",
   // animationTraceFilePath);
   cmd.Parse(argc, argv);
@@ -326,6 +332,11 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
     return std::pair<SimulationParameters, bool>(result, false);
   }
 
+  if (optRadioModel != "disk" && optRadioModel != "ns3") {
+    std::cerr << "Unrecognized radio model '" + optRadioModel + "'." << std::endl;
+    return std::pair<SimulationParameters, bool>(result, false);
+  }
+
   if (optNodesPerPartition * optCols * optRows > optTotalNodes) {
     std::cerr << "Too few nodes (" << optTotalNodes << ") to populate all " << optCols * optRows
               << " partitions with " << optNodesPerPartition << " nodes." << std::endl;
@@ -367,6 +378,7 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
 
   result.routingProtocol = routingType;
   result.wifiRadius = optWifiRadius;
+  result.radioModel = optRadioModel;
   result.carryingThreshold = optCarryingThreshold;
   result.forwardingThreshold = optForwardingThreshold;
   result.neighborhoodSize = optNeighborhoodSize;

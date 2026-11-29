@@ -170,8 +170,16 @@ int main(int argc, char* argv[]) {
   YansWifiPhyHelper wifiPhy;
   wifiPhy.SetPcapDataLinkType(YansWifiPhyHelper::DLT_IEEE802_11_RADIO);
 
-  auto wifiChannel = YansWifiChannelHelper::Default();
-  wifiChannel.SetPropagationDelay("ns3::ConstantSpeedPropagationDelayModel");
+  // radioModel "disk" (default) starts from an empty channel helper. YansWifiChannelHelper::Default()
+  // (radioModel "ns3") also adds a LogDistancePropagationLossModel. Chained with the range model
+  // below its ~107 dB loss at 100m puts the signal under the -82 dBm preamble detection threshold
+  // the PHY uses since ns-3.33, which shrinks the usable radio range to ~50m.
+  YansWifiChannelHelper wifiChannel;
+  if (params.radioModel == "ns3") {
+    wifiChannel = YansWifiChannelHelper::Default();
+  } else {
+    wifiChannel.SetPropagationDelay("ns3::ConstantSpeedPropagationDelayModel");
+  }
 
   // Shi and Chen refer to a 100m radius of connectivity for each node.
   // They do not assume any propagation loss model, so we use a constant

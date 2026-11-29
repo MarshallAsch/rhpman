@@ -83,6 +83,7 @@ build_lib(
     test/dataItem-tests.cc
     test/table-tests.cc
     test/rhpman-tests.cc
+    test/algorithm-tests.cc
 )
 
 target_include_directories(

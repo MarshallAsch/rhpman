@@ -45,13 +45,13 @@ def getCarryingThreshold(param):
     if param['hops'] == 2 and param['totalNodes'] == 160:
         return [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
     else:
-        return [0.4]
+        return [0.6]
 
 def getForwardingThreshold(param):
-    if param['hops'] == 2 and param['totalNodes'] == 160 and param['carryingThreshold'] == 0.4:
+    if param['hops'] == 2 and param['totalNodes'] == 160 and param['carryingThreshold'] == 0.6:
         return [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
     else:
-        return [0.6]
+        return [0.4]
 
 param_combination = {
     'runTime': [2400],
@@ -81,6 +81,7 @@ param_combination = {
     'gridRows': [4],
     'gridCols': [4],
     'wifiRadius': [100],
+    'radioModel': ['disk'],
     'partitionNodes': [8],
 
     'travellerVelocity': [20],
@@ -112,28 +113,28 @@ param_combination = {
 carrying_params = copy.deepcopy(param_combination)
 carrying_params['totalNodes'] = 160
 carrying_params['hops'] = 2
-carrying_params['forwardingThreshold'] = 0.6
+carrying_params['forwardingThreshold'] = 0.4
 carrying_params['optionalNoEmptyTransfers'] = False
 
 # change the params for the forwarding
 forwarding_params = copy.deepcopy(param_combination)
 forwarding_params['totalNodes'] = 160
 forwarding_params['hops'] = 2
-forwarding_params['carryingThreshold'] = 0.4
+forwarding_params['carryingThreshold'] = 0.6
 forwarding_params['optionalNoEmptyTransfers'] = False
 
 # change the params for the change in number of nodes
 totalnodes_params = copy.deepcopy(param_combination)
 totalnodes_params['hops'] = 2
-totalnodes_params['carryingThreshold'] = 0.4
-totalnodes_params['forwardingThreshold'] = 0.6
+totalnodes_params['carryingThreshold'] = 0.6
+totalnodes_params['forwardingThreshold'] = 0.4
 totalnodes_params['optionalNoEmptyTransfers'] = False
 
 # change the params for the hops
 hops_params = copy.deepcopy(param_combination)
 hops_params['totalNodes'] = 160
-hops_params['carryingThreshold'] = 0.4
-hops_params['forwardingThreshold'] = 0.6
+hops_params['carryingThreshold'] = 0.6
+hops_params['forwardingThreshold'] = 0.4
 hops_params['optionalNoEmptyTransfers'] = False
 
 
@@ -149,8 +150,8 @@ DELAY_VAL_VARS = ['FinalMinQueryDelay', 'FinalMaxQueryDelay', 'FinalAvgQueryDela
 
 @sem.utils.output_labels([
     'successRatio', 'finalResponse', 'finalPercentPending', 'finalPercentCache', 'finalPercentSuccess',
-    'InitalTotalSaves', 'InitalTotalLookups', 'InitalTotalSuccess', 'InitalTotalFailed', 'InitalTotalLate', 'InitalTotalCacheHits', 'InitalTotalPending', 'InitalTotalStepUp', 'InitalTotalStepDowns', 'InitalTotalPowerloss', 'InitalTotalPowerRecharge', 'InitalMinQueryDelay', 'InitalMaxQueryDelay', 'InitalAvgQueryDelay', 'InitalTotalSent', 'InitalTotalExpectedRecipients', 'InitalTotalReceived', 'InitalTotalDuplicates', 'InitalTotalSentUNKOWN', 'InitalTotalSentPING', 'InitalTotalSentMODE_CHANGE', 'InitalTotalSentELECTION_REQUEST', 'InitalTotalSentSTORE', 'InitalTotalSentLOOKUP', 'InitalTotalSentLOOKUP_RESPONSE', 'InitalTotalSentTRANSFER', 'InitalTotalExpectedReceivesUNKOWN', 'InitalTotalExpectedReceivesPING', 'InitalTotalExpectedReceivesMODE_CHANGE', 'InitalTotalExpectedReceivesELECTION_REQUEST', 'InitalTotalExpectedReceivesSTORE', 'InitalTotalExpectedReceivesLOOKUP', 'InitalTotalExpectedReceivesLOOKUP_RESPONSE', 'InitalTotalExpectedReceivesTRANSFER', 'InitalTotalReceivedUNKOWN', 'InitalTotalReceivedPING', 'InitalTotalReceivedMODE_CHANGE', 'InitalTotalReceivedELECTION_REQUEST', 'InitalTotalReceivedSTORE', 'InitalTotalReceivedLOOKUP', 'InitalTotalReceivedLOOKUP_RESPONSE', 'InitalTotalReceivedTRANSFER',
-    'FinalTotalSaves', 'FinalTotalLookups', 'FinalTotalSuccess', 'FinalTotalFailed', 'FinalTotalLate', 'FinalTotalCacheHits', 'FinalTotalPending', 'FinalTotalStepUp', 'FinalTotalStepDowns', 'FinalTotalPowerloss', 'FinalTotalPowerRecharge', 'FinalMinQueryDelay', 'FinalMaxQueryDelay', 'FinalAvgQueryDelay', 'FinalTotalSent', 'FinalTotalExpectedRecipients', 'FinalTotalReceived', 'FinalTotalDuplicates', 'FinalTotalSentUNKOWN', 'FinalTotalSentPING', 'FinalTotalSentMODE_CHANGE', 'FinalTotalSentELECTION_REQUEST', 'FinalTotalSentSTORE', 'FinalTotalSentLOOKUP', 'FinalTotalSentLOOKUP_RESPONSE', 'FinalTotalSentTRANSFER', 'FinalTotalExpectedReceivesUNKOWN', 'FinalTotalExpectedReceivesPING', 'FinalTotalExpectedReceivesMODE_CHANGE', 'FinalTotalExpectedReceivesELECTION_REQUEST', 'FinalTotalExpectedReceivesSTORE', 'FinalTotalExpectedReceivesLOOKUP', 'FinalTotalExpectedReceivesLOOKUP_RESPONSE', 'FinalTotalExpectedReceivesTRANSFER', 'FinalTotalReceivedUNKOWN', 'FinalTotalReceivedPING', 'FinalTotalReceivedMODE_CHANGE', 'FinalTotalReceivedELECTION_REQUEST', 'FinalTotalReceivedSTORE', 'FinalTotalReceivedLOOKUP', 'FinalTotalReceivedLOOKUP_RESPONSE', 'FinalTotalReceivedTRANSFER'
+    'InitalTotalSaves', 'InitalTotalUpdates', 'InitalTotalLookups', 'InitalTotalSuccess', 'InitalTotalFailed', 'InitalTotalLate', 'InitalTotalStale', 'InitalTotalCacheHits', 'InitalTotalPending', 'InitalTotalStepUp', 'InitalTotalStepDowns', 'InitalTotalPowerloss', 'InitalTotalPowerRecharge', 'InitalMinQueryDelay', 'InitalMaxQueryDelay', 'InitalAvgQueryDelay', 'InitalTotalSent', 'InitalTotalExpectedRecipients', 'InitalTotalReceived', 'InitalTotalDuplicates', 'InitalTotalSentUNKOWN', 'InitalTotalSentPING', 'InitalTotalSentMODE_CHANGE', 'InitalTotalSentELECTION_REQUEST', 'InitalTotalSentSTORE', 'InitalTotalSentLOOKUP', 'InitalTotalSentLOOKUP_RESPONSE', 'InitalTotalSentTRANSFER', 'InitalTotalExpectedReceivesUNKOWN', 'InitalTotalExpectedReceivesPING', 'InitalTotalExpectedReceivesMODE_CHANGE', 'InitalTotalExpectedReceivesELECTION_REQUEST', 'InitalTotalExpectedReceivesSTORE', 'InitalTotalExpectedReceivesLOOKUP', 'InitalTotalExpectedReceivesLOOKUP_RESPONSE', 'InitalTotalExpectedReceivesTRANSFER', 'InitalTotalReceivedUNKOWN', 'InitalTotalReceivedPING', 'InitalTotalReceivedMODE_CHANGE', 'InitalTotalReceivedELECTION_REQUEST', 'InitalTotalReceivedSTORE', 'InitalTotalReceivedLOOKUP', 'InitalTotalReceivedLOOKUP_RESPONSE', 'InitalTotalReceivedTRANSFER',
+    'FinalTotalSaves', 'FinalTotalUpdates', 'FinalTotalLookups', 'FinalTotalSuccess', 'FinalTotalFailed', 'FinalTotalLate', 'FinalTotalStale', 'FinalTotalCacheHits', 'FinalTotalPending', 'FinalTotalStepUp', 'FinalTotalStepDowns', 'FinalTotalPowerloss', 'FinalTotalPowerRecharge', 'FinalMinQueryDelay', 'FinalMaxQueryDelay', 'FinalAvgQueryDelay', 'FinalTotalSent', 'FinalTotalExpectedRecipients', 'FinalTotalReceived', 'FinalTotalDuplicates', 'FinalTotalSentUNKOWN', 'FinalTotalSentPING', 'FinalTotalSentMODE_CHANGE', 'FinalTotalSentELECTION_REQUEST', 'FinalTotalSentSTORE', 'FinalTotalSentLOOKUP', 'FinalTotalSentLOOKUP_RESPONSE', 'FinalTotalSentTRANSFER', 'FinalTotalExpectedReceivesUNKOWN', 'FinalTotalExpectedReceivesPING', 'FinalTotalExpectedReceivesMODE_CHANGE', 'FinalTotalExpectedReceivesELECTION_REQUEST', 'FinalTotalExpectedReceivesSTORE', 'FinalTotalExpectedReceivesLOOKUP', 'FinalTotalExpectedReceivesLOOKUP_RESPONSE', 'FinalTotalExpectedReceivesTRANSFER', 'FinalTotalReceivedUNKOWN', 'FinalTotalReceivedPING', 'FinalTotalReceivedMODE_CHANGE', 'FinalTotalReceivedELECTION_REQUEST', 'FinalTotalReceivedSTORE', 'FinalTotalReceivedLOOKUP', 'FinalTotalReceivedLOOKUP_RESPONSE', 'FinalTotalReceivedTRANSFER'
     ])
 @sem.utils.only_load_some_files(['stdout'])
 def get_all(result):
@@ -158,7 +159,7 @@ def get_all(result):
         return []
     lines = result['output']['stdout'].strip().split('\n')
     res = { r.split('\t')[0]: float(r.split('\t')[1]) for r in lines}
-    successRatio = res['FinalTotalSuccess'] / (res['FinalTotalFailed'] + res['FinalTotalPending'])
+    successRatio = res['FinalTotalSuccess'] / res['FinalTotalLookups']
     finalResponse = res['FinalTotalSuccess'] - res['FinalTotalCacheHits']
 
     finalPercentPending = res['FinalTotalPending'] / res['FinalTotalLookups'] * 100
@@ -181,7 +182,7 @@ def sendNotification(message):
 def getXTitle(x):
     xTitle = x
     if x == 'hops':
-        xTitle == 'Total Number of Hops'
+        xTitle = 'Total Number of Hops'
     elif x == 'carryingThreshold':
         xTitle = 'Carrying Threshold'
     elif x == 'forwardingThreshold':
@@ -395,9 +396,9 @@ def errorTypeCheck(run):
         type = 'totalNodes'
     elif run['params']['hops'] != 2:
         type = 'Hops'
-    elif run['params']['carryingThreshold'] != 0.4:
+    elif run['params']['carryingThreshold'] != 0.6:
         type = 'carryingThreshold'
-    elif run['params']['forwardingThreshold'] != 0.6:
+    elif run['params']['forwardingThreshold'] != 0.4:
         type = 'forwardingThreshold'
     else:
         type = 'generic'

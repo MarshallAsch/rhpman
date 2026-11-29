@@ -19,10 +19,12 @@
 #include "rhpman-stats.h"
 
 static uint64_t saves;
+static uint64_t updates;
 static uint64_t lookups;
 static uint64_t lookupSuccess;
 static uint64_t lookupFailed;
 static uint64_t lookupLate;
+static uint64_t lookupStale;
 static uint64_t cacheHits;
 static uint64_t pending;
 
@@ -84,10 +86,12 @@ std::string Stats::TypeString(Stats::Type type) {
 
 void Stats::Reset() {
   saves = 0;
+  updates = 0;
   lookups = 0;
   lookupSuccess = 0;
   lookupFailed = 0;
   lookupLate = 0;
+  lookupStale = 0;
   cacheHits = 0;
   pending = 0;
 
@@ -117,10 +121,12 @@ void Stats::Reset() {
 void Stats::Print(std::string prefix) {
   // lookup stats
   std::cout << prefix << "TotalSaves\t" << unsigned(saves) << "\n";
+  std::cout << prefix << "TotalUpdates\t" << unsigned(updates) << "\n";
   std::cout << prefix << "TotalLookups\t" << unsigned(lookups) << "\n";
   std::cout << prefix << "TotalSuccess\t" << unsigned(lookupSuccess) << "\n";
   std::cout << prefix << "TotalFailed\t" << unsigned(lookupFailed) << "\n";
   std::cout << prefix << "TotalLate\t" << unsigned(lookupLate) << "\n";
+  std::cout << prefix << "TotalStale\t" << unsigned(lookupStale) << "\n";
   std::cout << prefix << "TotalCacheHits\t" << unsigned(cacheHits) << "\n";
   std::cout << prefix << "TotalPending\t" << unsigned(pending) << "\n";
 
@@ -158,6 +164,8 @@ void Stats::Print(std::string prefix) {
 
 void Stats::incSave() { saves++; }
 
+void Stats::incUpdate() { updates++; }
+
 void Stats::incLookup() { lookups++; }
 
 void Stats::incSuccess() { lookupSuccess++; }
@@ -165,6 +173,8 @@ void Stats::incSuccess() { lookupSuccess++; }
 void Stats::incFailed() { lookupFailed++; }
 
 void Stats::incLate() { lookupLate++; }
+
+void Stats::incStale() { lookupStale++; }
 
 void Stats::incCache() { cacheHits++; }
 
@@ -177,6 +187,8 @@ void Stats::addSent(Stats::Type type, uint32_t expectedRecipients) {
   sentCounters[static_cast<int>(type)] += 1;
   recipientCounters[static_cast<int>(type)] += expectedRecipients;
 }
+
+void Stats::addForwarded() { totalSent++; }
 
 void Stats::incReceived(Stats::Type type) {
   totalReceived++;
@@ -210,10 +222,12 @@ void Stats::queryDelay(double time) {
 }
 
 uint64_t Stats::getSave() const { return saves; }
+uint64_t Stats::getUpdate() const { return updates; }
 uint64_t Stats::getLookup() const { return lookups; }
 uint64_t Stats::getSuccess() const { return lookupSuccess; }
 uint64_t Stats::getFailed() const { return lookupFailed; }
 uint64_t Stats::getLate() const { return lookupLate; }
+uint64_t Stats::getStale() const { return lookupStale; }
 uint64_t Stats::getCache() const { return cacheHits; }
 uint64_t Stats::getPowerloss() const { return powerLoss; }
 uint64_t Stats::getPowerRecharge() const { return recharged; }

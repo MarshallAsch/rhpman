@@ -54,6 +54,7 @@
 #include "ns3/node-container.h"
 #include "ns3/object-base.h"
 #include "ns3/object-factory.h"
+#include "ns3/random-variable-stream.h"
 #include "ns3/socket.h"
 #include "ns3/uinteger.h"
 
@@ -103,13 +104,17 @@ class RhpmanApp : public Application {
         m_lowBattery(false),
         m_optionCarrierForwarding(false),
         m_optionalCheckBuffer(false),
-        m_optionalNoEmptyTransfers(false){};
+        m_optionalNoEmptyTransfers(false),
+        m_outOfOrderBufferSize(5),
+        m_outOfOrderTimeout(Seconds(60)),
+        m_address(0){};
 
   Role GetRole() const;
   State GetState() const;
 
   void Lookup(uint64_t id);
   bool Save(std::shared_ptr<DataItem> data);
+  bool Update(std::shared_ptr<DataItem> data);
   void ClearBuffer();
   void ClearStorage();
 
@@ -155,6 +160,10 @@ class RhpmanApp : public Application {
   bool m_optionalCheckBuffer;
   bool m_optionalNoEmptyTransfers;
 
+  // out of sequence updates held by a replica holder until the missing versions arrive (paper 4.4)
+  uint32_t m_outOfOrderBufferSize;
+  Time m_outOfOrderTimeout;
+
   double m_low_power_threshold;
 
   // timeouts
@@ -165,6 +174,7 @@ class RhpmanApp : public Application {
   Time m_min_election_time;  // this is the earliest time that another election is allowed to be
                              // requested by a node
   Time m_min_ping_time;
+  Time m_table_refresh_interval;
 
   EventId m_election_watchdog_event;
   EventId m_replica_exit_event;
@@ -183,6 +193,13 @@ class RhpmanApp : public Application {
 
   std::set<uint64_t> m_pendingLookups;
 
+  // data ID -> version -> out of sequence update waiting for the missing versions
+  std::map<uint64_t, std::map<uint32_t, std::shared_ptr<DataItem> > > m_outOfOrder;
+  // data ID -> nodes that the carried item was already handed to
+  std::map<uint64_t, std::set<uint32_t> > m_bufferDelivered;
+  // data ID -> version that was got by the last successful access of the item
+  std::map<uint64_t, uint32_t> m_lastAccessedVersion;
+
   // replication values
   std::map<uint32_t, double> m_peerFitness;
 
@@ -195,6 +212,10 @@ class RhpmanApp : public Application {
   std::set<uint64_t> m_received_messages;
 
   Table m_peerTable;
+  std::set<uint32_t> m_zone;  // nodes within h hops according to the routing table
+
+  // random delay applied before re-broadcasting a flooded message
+  Ptr<UniformRandomVariable> m_forwardJitter;
 
   Stats stats;
 
@@ -205,6 +226,7 @@ class RhpmanApp : public Application {
   void StopApplication() override;
 
   void Setup();
+  void SetupPeerTable();
 
   // RHPMAN Scheme methods.
   void UpdateProfile();
@@ -214,6 +236,7 @@ class RhpmanApp : public Application {
   void ExitCheck();
   void LookupTimeout(uint64_t requestID, uint64_t dataID);
   void TriggerElection();
+  void ElectionWatchdog();
   void CheckElectionResults();
   void ProfileTimeout(uint32_t nodeID);
   void ReplicationNodeTimeout(uint32_t nodeID);
@@ -222,9 +245,11 @@ class RhpmanApp : public Application {
   // event triggers
   void BroadcastToNeighbors(Ptr<Packet> packet, Stats::Type type);
   void BroadcastToElection(Ptr<Packet> packet, Stats::Type type);
+  void FloodBroadcast(Ptr<Packet> packet, uint32_t hops, Stats::Type type);
+  void ForwardBroadcast(Ptr<Packet> packet);
   void SendMessage(Ipv4Address dest, Ptr<Packet> packet, Stats::Type type);
   void SendStartElection();
-  void SendPing();
+  void SendPing(bool election = false);
   void SendRoleChange(uint32_t newReplicationNode);
   void SendSyncLookup(uint64_t requestID, uint32_t nodeID, uint64_t dataID);
   void SendSyncStore(uint32_t nodeID, std::shared_ptr<DataItem> data);
@@ -247,14 +272,26 @@ class RhpmanApp : public Application {
   void RunElection();
   void MakeReplicaHolderNode();
   void MakeNonReplicaHolderNode();
-  void LookupFromReplicaHolders(uint64_t dataID, uint64_t requestID, uint32_t srcNode);
+  void LookupFromReplicaHolders(
+      uint64_t dataID,
+      uint64_t requestID,
+      uint32_t srcNode,
+      double sigma,
+      const std::set<uint32_t> replicas);
+  std::set<uint32_t> GetReplicaHoldersInZone() const;
   uint32_t GetID();
   void ResetFitnesses();
   std::set<uint32_t> GetRecipientAddresses(double sigma);
-  void TransferBuffer(uint32_t nodeID);
+  void TransferBuffer(uint32_t nodeID, bool allowEmpty);
   void TransferStorage(uint32_t nodeID, bool stepUp);
   void SendStorage(uint32_t nodeID, StorageType type, bool stepUp);
   std::shared_ptr<DataItem> CheckLocalStorage(uint64_t dataID);
+  int64_t GetKnownVersion(uint64_t dataID) const;
+  bool StoreReplica(std::shared_ptr<DataItem> data);
+  void HoldOutOfOrder(std::shared_ptr<DataItem> data);
+  void ApplyOutOfOrder(uint64_t dataID);
+  void SkipMissingVersions(uint64_t dataID, uint32_t uptoVersion);
+  bool CarryItem(std::shared_ptr<DataItem> data);
 
   Ptr<Socket> SetupSocket(uint16_t port, uint32_t ttl);
   Ptr<Socket> SetupRcvSocket(uint16_t port);
@@ -263,7 +300,7 @@ class RhpmanApp : public Application {
   void ChangeRole(Role newRole);
   void CancelEventMap(std::map<uint32_t, EventId> events);
   void CancelEventMap(std::map<uint64_t, EventId> events);
-  void RunProbabilisticLookup(uint64_t requestID, uint64_t dataID, uint32_t srcNode);
+  void RunProbabilisticLookup(uint64_t requestID, uint64_t dataID, uint32_t srcNode, double sigma);
   bool CheckDuplicateMessage(uint64_t messageID);
   void FlagIgnoreMessage(uint64_t messageID);
   bool IsResponsePending(uint64_t requestID);
@@ -283,6 +320,7 @@ class RhpmanApp : public Application {
 
   // calculation helpers
   double GetEnergyLevel() const;
+  bool IsLowBattery() const;
   double GetWeightedEnergyLevel() const;
   double GetWeightedStorageSpace() const;
   double CalculateElectionFitness() const;
@@ -295,7 +333,7 @@ class RhpmanApp : public Application {
   void HandlePing(uint32_t nodeID, double profile, double fitness, bool isReplicatingNode);
   void HandleModeChange(uint32_t oldNode, uint32_t newNode);
   void HandleElectionRequest();
-  void HandleLookup(uint32_t nodeID, uint64_t requestID, uint64_t dataID);
+  void HandleLookup(uint32_t nodeID, uint64_t requestID, uint64_t dataID, double sigma);
   void HandleStore(uint32_t nodeID, std::shared_ptr<DataItem> data, Ptr<Packet> message);
   uint32_t HandleTransfer(std::vector<std::shared_ptr<DataItem> > data, bool stepUp);
   void HandleResponse(uint64_t requestID, std::shared_ptr<DataItem> data);

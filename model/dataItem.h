@@ -31,6 +31,7 @@ class DataItem {
   uint8_t* bytes;
   uint32_t size;
   uint32_t owner;
+  uint32_t version;
 
  public:
   DataItem();  // do not use this directly
@@ -38,12 +39,14 @@ class DataItem {
       uint32_t dataSize,
       uint32_t ownerID,
       const uint8_t* payload);  // use this to create the data item
-  DataItem(uint64_t id, uint32_t ownerID, const std::string payload);
+  DataItem(uint64_t id, uint32_t ownerID, const std::string payload, uint32_t itemVersion = 0);
   ~DataItem();
 
   uint64_t getID() const;
   uint32_t getSize() const;
   uint32_t getOwner() const;
+  // incremented by the owner for every update of the item, the original copy is version 0
+  uint32_t getVersion() const;
   const uint8_t* getPayload() const;
 };
 

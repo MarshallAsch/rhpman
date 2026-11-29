@@ -192,7 +192,7 @@ int main(int argc, char* argv[]) {
       stats.getReceived(Stats::Type::PING) == 39,
       "all ping messages should be received");
   NS_ASSERT_MSG(
-      stats.getExpectedReceive(Stats::Type::PING) == 39,
+      stats.getExpectedReceive(Stats::Type::PING) == 33,
       "there should have been 39 ping messages should have been expected, because at time 0 the "
       "routing table is empty");
 

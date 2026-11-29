@@ -92,7 +92,9 @@ int main(int argc, char* argv[]) {
   YansWifiPhyHelper wifiPhy;
   wifiPhy.SetPcapDataLinkType(YansWifiPhyHelper::DLT_IEEE802_11_RADIO);
 
-  auto wifiChannel = YansWifiChannelHelper::Default();
+  // not YansWifiChannelHelper::Default(), its LogDistancePropagationLossModel would put nodes more
+  // than ~50m apart under the -82 dBm preamble detection threshold and break the 100m range
+  YansWifiChannelHelper wifiChannel;
   wifiChannel.SetPropagationDelay("ns3::ConstantSpeedPropagationDelayModel");
 
   // Shi and Chen refer to a 100m radius of connectivity for each node.
@@ -184,7 +186,7 @@ int main(int argc, char* argv[]) {
 
   NS_ASSERT_MSG(stats.getPowerloss() == 0, "No Nodes should have run out of power");
   NS_ASSERT_MSG(
-      stats.getStepUp() == 10,
+      stats.getStepUp() == 1,
       "one node should step up as an elected node, and it should not change");
   NS_ASSERT_MSG(stats.getStepDown() == 0, "no nodes should step down as replica holder nodes");
   NS_ASSERT_MSG(stats.getSent(Stats::Type::ELECTION_REQUEST) == 0, "there should be no elections");

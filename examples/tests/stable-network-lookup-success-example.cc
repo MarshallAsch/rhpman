@@ -93,7 +93,9 @@ int main(int argc, char* argv[]) {
   YansWifiPhyHelper wifiPhy;
   wifiPhy.SetPcapDataLinkType(YansWifiPhyHelper::DLT_IEEE802_11_RADIO);
 
-  auto wifiChannel = YansWifiChannelHelper::Default();
+  // not YansWifiChannelHelper::Default(), its LogDistancePropagationLossModel would put nodes more
+  // than ~50m apart under the -82 dBm preamble detection threshold and break the 100m range
+  YansWifiChannelHelper wifiChannel;
   wifiChannel.SetPropagationDelay("ns3::ConstantSpeedPropagationDelayModel");
 
   // Shi and Chen refer to a 100m radius of connectivity for each node.

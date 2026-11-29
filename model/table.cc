@@ -214,12 +214,29 @@ double Table::ComputeChangeDegree() const {
   return isnan(res) ? 0 : res;
 }
 
+// true if there was any node in n(t - T) or n(t), U_cdc is 0 / 0 otherwise
+bool Table::HadNeighbors() const {
+  if (numTables == 0 || currentTable >= numTables || lastTable >= numTables) return false;
+
+  return !tables[currentTable].empty() || !tables[lastTable].empty();
+}
+
 void Table::UpdateTable(const std::string table) {
+  // a table that keeps no history can not store anything (and would divide by 0 below)
+  if (numTables == 0) return;
+
   nextTable();
   tables[currentTable] = Table::GetNeighbors(table, maxHops);
 
   // std::cout << "========================================\n" << table <<
   // "===========================================\n";
+}
+
+// the nodes within maxHops from the most recent routing table
+std::set<uint32_t> Table::GetCurrentNeighbors() const {
+  if (numTables == 0 || currentTable >= numTables) return std::set<uint32_t>();
+
+  return tables[currentTable];
 }
 
 }  // namespace rhpman

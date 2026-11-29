@@ -139,6 +139,7 @@ void ColocationIfNonReplicatingOneKnownReplicators::DoRun(void) {
   RhpmanApp rhpman;
   rhpman.m_role = RhpmanApp::Role::NON_REPLICATING;
   rhpman.m_replicating_nodes.insert(100);
+  rhpman.m_zone.insert(100);
 
   NS_TEST_ASSERT_MSG_EQ_TOL(
       rhpman.CalculateColocation(),
@@ -154,6 +155,7 @@ void ColocationIfNonReplicatingMultipleKnownReplicators::DoRun(void) {
   rhpman.m_replicating_nodes.insert(100);
   rhpman.m_replicating_nodes.insert(50);
   rhpman.m_replicating_nodes.insert(300);
+  rhpman.m_zone.insert(50);
 
   NS_TEST_ASSERT_MSG_EQ_TOL(
       rhpman.CalculateColocation(),
@@ -199,6 +201,7 @@ void ProfileIfNonReplicatingNodeKnowsOtherNodes::DoRun(void) {
   RhpmanApp rhpman;
   rhpman.m_role = RhpmanApp::Role::NON_REPLICATING;
   rhpman.m_replicating_nodes.insert(100);
+  rhpman.m_zone.insert(100);
 
   NS_TEST_ASSERT_MSG_EQ_TOL(
       rhpman.CalculateProfile(),
@@ -211,6 +214,7 @@ void ProfileIfNonReplicatingNodeKnowsOtherNodesDifferentWeight::DoRun(void) {
   RhpmanApp rhpman;
   rhpman.m_role = RhpmanApp::Role::NON_REPLICATING;
   rhpman.m_replicating_nodes.insert(100);
+  rhpman.m_zone.insert(100);
 
   rhpman.m_wcol = 1;
   rhpman.m_wcdc = 0;
@@ -224,6 +228,7 @@ void ProfileIfNonReplicatingNodeKnowsOtherNodesDifferentWeight::DoRun(void) {
   RhpmanApp rhpman2;
   rhpman2.m_role = RhpmanApp::Role::NON_REPLICATING;
   rhpman2.m_replicating_nodes.insert(100);
+  rhpman2.m_zone.insert(100);
 
   rhpman2.m_wcol = 0;
   rhpman2.m_wcdc = 1;

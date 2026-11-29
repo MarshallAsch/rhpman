@@ -65,7 +65,9 @@ class DataAccess : public Application {
         m_role(Role::CONSUMER_ONLY),
         m_request_generation_time(Seconds(30.0)),
         m_update_generation_time(Seconds(120.0)),
-        m_dataSize(512){};
+        m_dataSize(512),
+        m_dataID(0),
+        m_dataVersion(0){};
 
   Role GetRole() const;
   State GetState() const;
@@ -89,6 +91,10 @@ class DataAccess : public Application {
   uint32_t m_dataSize;
   uint32_t m_nodeID;
 
+  // the item this node owns and the version of it that was published last
+  uint64_t m_dataID;
+  uint32_t m_dataVersion;
+
   Ptr<RhpmanApp> m_rhpman;
 
   Time GenerateLookupDelay();
@@ -101,6 +107,7 @@ class DataAccess : public Application {
 
   uint32_t GetID();
   void CreateDataItem();
+  void UpdateDataItem();
   void lookup();
 
   static void success(std::shared_ptr<DataItem> data);

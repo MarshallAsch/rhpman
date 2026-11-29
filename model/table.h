@@ -41,7 +41,9 @@ class Table {
   Table();
   Table(uint16_t num, uint32_t hops);
   double ComputeChangeDegree() const;
+  bool HadNeighbors() const;
   void UpdateTable(const std::string table);
+  std::set<uint32_t> GetCurrentNeighbors() const;
 
   static std::set<uint32_t> GetNeighbors(const std::string table, uint32_t maxHops);
 };

@@ -183,13 +183,14 @@ int main(int argc, char* argv[]) {
   NS_ASSERT_MSG(stats.getLookup() == 0, "No lookups should have happened");
 
   NS_ASSERT_MSG(
-      stats.getSent(Stats::Type::PING) == 40,
-      "there should have been 40 ping messages sent");
+      stats.getSent(Stats::Type::PING) == 41,
+      "there should have been 40 periodic ping messages and 1 election ping sent, replica holders "
+      "do not answer re-election requests");
   NS_ASSERT_MSG(
-      stats.getReceived(Stats::Type::PING) <= 8,
-      "there should be less than 20% of the 40 ping messages received");
+      stats.getReceived(Stats::Type::PING) <= 21,
+      "the periodic pings collide, only the (jittered) election pings get through");
   NS_ASSERT_MSG(
-      stats.getExpectedReceive(Stats::Type::PING) == 38,
+      stats.getExpectedReceive(Stats::Type::PING) == 39,
       "there should have been 38 ping messages should have been expected, because at time 0 the "
       "routing table is empty");
 

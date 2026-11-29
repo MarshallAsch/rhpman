@@ -52,6 +52,8 @@ using namespace ns3;
 
 static Ptr<Packet> GeneratePacket(const rhpman::packets::Message message);
 static rhpman::packets::Message ParsePacket(const Ptr<Packet> packet);
+static void FillDataItem(rhpman::packets::DataItem* item, const std::shared_ptr<DataItem> data);
+static std::shared_ptr<DataItem> ToDataItem(const rhpman::packets::DataItem& item);
 
 NS_OBJECT_ENSURE_REGISTERED(RhpmanApp);
 
@@ -199,7 +201,21 @@ TypeId RhpmanApp::GetTypeId() {
               "",
               BooleanValue(false),
               MakeBooleanAccessor(&RhpmanApp::m_optionalNoEmptyTransfers),
-              MakeBooleanChecker());
+              MakeBooleanChecker())
+          .AddAttribute(
+              "OutOfOrderBufferSize",
+              "Number of out of sequence updates of a data item a replica holder keeps while it "
+              "waits for the missing versions, when full the gap is skipped",
+              UintegerValue(5),
+              MakeUintegerAccessor(&RhpmanApp::m_outOfOrderBufferSize),
+              MakeUintegerChecker<uint32_t>(1))
+          .AddAttribute(
+              "OutOfOrderTimeout",
+              "Time a replica holder waits for missing versions before it applies the out of "
+              "sequence updates anyway (0 waits forever)",
+              TimeValue(60.0_sec),
+              MakeTimeAccessor(&RhpmanApp::m_outOfOrderTimeout),
+              MakeTimeChecker(0.0_sec));
   return id;
 }
 
@@ -233,21 +249,31 @@ void RhpmanApp::StartApplication() {
     m_election_socket = SetupSocket(APPLICATION_PORT, m_electionNeighborhoodHops);
   }
 
+  // keep any items that were saved before this app started (e.g. the DataAccess app on a data
+  // owner started first), Init would otherwise wipe them
+  std::vector<std::shared_ptr<DataItem>> savedItems = m_storage.GetAll();
   m_storage.Init(m_storageSpace);
+  for (auto& item : savedItems) {
+    m_storage.StoreItem(item);
+  }
   m_buffer.Init(m_bufferSpace);
 
-  m_peerTable = Table(m_profileDelay.GetSeconds(), m_neighborhoodHops);
+  SetupPeerTable();
+
+  m_forwardJitter = CreateObject<UniformRandomVariable>();
+  m_forwardJitter->SetAttribute("Min", DoubleValue(0.0));
+  m_forwardJitter->SetAttribute("Max", DoubleValue(0.01));
 
   m_min_ping_time = Simulator::Now();
   m_state = State::RUNNING;
+
+  // start inital replica node election, its ping also counts as the first periodic ping
+  RunElection();
 
   // TODO: Schedule events.
   SchedulePing();
   ScheduleElectionWatchdog();
   ScheduleRefreshRoutingTable();
-
-  // start inital replica node election
-  RunElection();
 }
 
 // override
@@ -258,6 +284,7 @@ void RhpmanApp::StopApplication() {
   }
   if (m_state == State::STOPPED) {
     NS_LOG_DEBUG("Ignoring RhpmanApp::StopApplication on already stopped instance");
+    return;
   }
 
   if (m_socket_recv != nullptr) {
@@ -309,7 +336,7 @@ void RhpmanApp::Lookup(uint64_t id) {
   uint64_t requestID = GenerateMessageID();
   m_queryTimes[requestID] = Simulator::Now();
   FlagIgnoreMessage(requestID);
-  RunProbabilisticLookup(requestID, id, m_address);
+  RunProbabilisticLookup(requestID, id, m_address, CalculateProfile());
 
   ScheduleLookupTimeout(requestID, id);
 }
@@ -318,7 +345,31 @@ void RhpmanApp::Lookup(uint64_t id) {
 // if there is no more space in the local cache false is returned, otherwise it is true
 bool RhpmanApp::Save(std::shared_ptr<DataItem> data) {
   stats.incSave();
+
+  if (m_state != State::RUNNING) {
+    // the app has not started yet (or was stopped) so there is no socket to disseminate the item
+    // with, just keep it locally. StartApplication preserves items saved before it runs.
+    if (m_state == State::NOT_STARTED && m_storage.Count() == 0 && m_storage.GetFreeSpace() == 0) {
+      m_storage.Init(m_storageSpace);
+    }
+    return m_storage.StoreItem(data);
+  }
+
   bool status = m_storage.StoreItem(data);
+
+  Ptr<Packet> message = GenerateStore(data);
+  SemiProbabilisticSend(message, 0, m_forwardingThreshold, Stats::Type::STORE);
+
+  return status;
+}
+
+// this is public and is how the owner of a data item publishes a new version of it (paper 4.4), the
+// update is disseminated the same way as the original item
+bool RhpmanApp::Update(std::shared_ptr<DataItem> data) {
+  stats.incUpdate();
+
+  bool status = m_storage.ReplaceItem(data);
+  if (m_state != State::RUNNING) return status;
 
   Ptr<Packet> message = GenerateStore(data);
   SemiProbabilisticSend(message, 0, m_forwardingThreshold, Stats::Type::STORE);
@@ -339,9 +390,15 @@ void RhpmanApp::RegisterSuccessCallback(Callback<void, std::shared_ptr<DataItem>
 
 void RhpmanApp::RegisterFailureCallback(Callback<void, uint64_t> fail) { m_failed = fail; }
 
-void RhpmanApp::ClearBuffer() { m_buffer.ClearStorage(); }
+void RhpmanApp::ClearBuffer() {
+  m_buffer.ClearStorage();
+  m_bufferDelivered.clear();
+}
 
-void RhpmanApp::ClearStorage() { m_storage.ClearStorage(); }
+void RhpmanApp::ClearStorage() {
+  m_storage.ClearStorage();
+  m_outOfOrder.clear();
+}
 
 // ================================================
 //  setup helpers
@@ -391,6 +448,16 @@ Ptr<Socket> RhpmanApp::SetupSocket(uint16_t port, uint32_t ttl) {
   return ttl == 0 ? SetupRcvSocket(port) : SetupSendSocket(port, ttl);
 }
 
+// The routing table is sampled every m_table_refresh_interval (at most 1s), and the change degree
+// compares the newest sample against the one taken T (m_profileDelay) seconds earlier, so keep
+// intervals + 1 samples.
+void RhpmanApp::SetupPeerTable() {
+  uint32_t intervals = std::max<uint32_t>(1, std::ceil(m_profileDelay.GetSeconds()));
+  m_table_refresh_interval = Seconds(m_profileDelay.GetSeconds() / intervals);
+  m_peerTable = Table(intervals + 1, m_neighborhoodHops);
+  m_zone.clear();
+}
+
 void RhpmanApp::DestroySocket(Ptr<Socket> socket) {
   socket->Close();
   socket->SetRecvCallback(MakeNullCallback<void, Ptr<Socket>>());
@@ -405,10 +472,13 @@ void RhpmanApp::SemiProbabilisticSend(
     uint32_t srcAddr,
     double sigma,
     Stats::Type type) {
-  SendToNodes(message, m_replicating_nodes, type);
+  // deterministic part: every replica holder in the disseminating zone (h hops)
+  std::set<uint32_t> replicas = GetReplicaHoldersInZone();
+  SendToNodes(message, replicas, type);
 
+  // probabilistic part: nodes in the disseminating zone with P >= sigma
   std::set<uint32_t> nodes = GetRecipientAddresses(sigma);
-  nodes = FilterAddresses(nodes, m_replicating_nodes);
+  nodes = FilterAddresses(nodes, replicas);
   nodes = FilterAddress(nodes, srcAddr);
 
   SendToNodes(message, nodes, type);
@@ -447,11 +517,7 @@ Ptr<Packet> RhpmanApp::GenerateStore(const std::shared_ptr<DataItem> data) {
   message.set_timestamp(Simulator::Now().GetMilliSeconds());
 
   rhpman::packets::Store* store = message.mutable_store();
-  rhpman::packets::DataItem* item = store->mutable_data();
-
-  item->set_data_id(data->getID());
-  item->set_owner(data->getOwner());
-  item->set_data(data->getPayload(), data->getSize());
+  FillDataItem(store->mutable_data(), data);
 
   return GeneratePacket(message);
 }
@@ -500,11 +566,7 @@ Ptr<Packet> RhpmanApp::GenerateTransfer(std::vector<std::shared_ptr<DataItem>> i
   transfer->set_stepup(stepUp);
 
   for (auto it = items.begin(); it != items.end(); ++it) {
-    rhpman::packets::DataItem* item = transfer->add_items();
-
-    item->set_data_id((*it)->getID());
-    item->set_owner((*it)->getOwner());
-    item->set_data((*it)->getPayload(), (*it)->getSize());
+    FillDataItem(transfer->add_items(), *it);
   }
 
   return GeneratePacket(message);
@@ -518,12 +580,20 @@ Ptr<Packet> RhpmanApp::GenerateResponse(uint64_t responseTo, const std::shared_p
   rhpman::packets::Response* response = message.mutable_response();
   response->set_request_id(responseTo);
 
-  rhpman::packets::DataItem* item = response->mutable_data();
+  FillDataItem(response->mutable_data(), data);
+
+  return GeneratePacket(message);
+}
+
+static void FillDataItem(rhpman::packets::DataItem* item, const std::shared_ptr<DataItem> data) {
   item->set_data_id(data->getID());
   item->set_owner(data->getOwner());
   item->set_data(data->getPayload(), data->getSize());
+  item->set_version(data->getVersion());
+}
 
-  return GeneratePacket(message);
+static std::shared_ptr<DataItem> ToDataItem(const rhpman::packets::DataItem& item) {
+  return std::make_shared<DataItem>(item.data_id(), item.owner(), item.data(), item.version());
 }
 
 static Ptr<Packet> GeneratePacket(const rhpman::packets::Message message) {
@@ -560,14 +630,35 @@ static rhpman::packets::Message ParsePacket(const Ptr<Packet> packet) {
 
 // this will send to all nodes within h hops
 void RhpmanApp::BroadcastToNeighbors(Ptr<Packet> packet, Stats::Type type) {
-  m_neighborhood_socket->Send(packet);
-  stats.addSent(type, RhpmanApp::CountExpectedRecipients(m_neighborhoodHops));
+  FloodBroadcast(packet, m_neighborhoodHops, type);
 }
 
 // this will send to all nodes within h_r hops
 void RhpmanApp::BroadcastToElection(Ptr<Packet> packet, Stats::Type type) {
-  m_election_socket->Send(packet);
-  stats.addSent(type, RhpmanApp::CountExpectedRecipients(m_electionNeighborhoodHops));
+  FloodBroadcast(packet, m_electionNeighborhoodHops, type);
+}
+
+// The IP TTL is ignored for broadcast packets by the ns-3 UDP socket and DSDV never forwards
+// limited broadcasts, so a broadcast only ever reaches 1 hop. Flood at the application level
+// instead: the message carries the number of hops left and its origin, receivers de-duplicate on
+// the message id and re-broadcast it while there are hops remaining.
+void RhpmanApp::FloodBroadcast(Ptr<Packet> packet, uint32_t hops, Stats::Type type) {
+  rhpman::packets::Message message = ParsePacket(packet);
+  message.set_ttl(hops);
+  message.set_origin(m_address);
+
+  // ignore this message when a neighbor re-broadcasts it back to us
+  FlagIgnoreMessage(message.id());
+
+  m_neighborhood_socket->Send(GeneratePacket(message));
+  stats.addSent(type, RhpmanApp::CountExpectedRecipients(hops));
+}
+
+void RhpmanApp::ForwardBroadcast(Ptr<Packet> packet) {
+  if (m_state != State::RUNNING || m_neighborhood_socket == nullptr) return;
+
+  m_neighborhood_socket->Send(packet);
+  stats.addForwarded();
 }
 
 // this does not have a TTL restriction, use this for targetted messages
@@ -586,13 +677,14 @@ void RhpmanApp::SendStartElection() {
   BroadcastToElection(message, Stats::Type::ELECTION_REQUEST);
 }
 
-void RhpmanApp::SendPing() {
-  if (m_min_ping_time > Simulator::Now()) return;
+// election pings carry the fitness value that must reach the whole h_r election neighborhood
+void RhpmanApp::SendPing(bool election) {
+  if (!election && m_min_ping_time > Simulator::Now()) return;
 
   Ptr<Packet> message =
       GeneratePing(CalculateProfile(), CalculateElectionFitness(), m_role == Role::REPLICATING);
 
-  if (m_role == Role::REPLICATING) {
+  if (election || m_role == Role::REPLICATING) {
     BroadcastToElection(message, Stats::Type::PING);
   } else {
     BroadcastToNeighbors(message, Stats::Type::PING);
@@ -648,11 +740,13 @@ void RhpmanApp::ScheduleElectionCheck() {
       Simulator::Schedule(m_election_period, &RhpmanApp::CheckElectionResults, this);
 }
 
+// (re)arm the watchdog, it fires if no replica holder has been heard from for m_peer_timeout
 void RhpmanApp::ScheduleElectionWatchdog() {
   if (m_state != State::RUNNING) return;
 
+  m_election_watchdog_event.Cancel();
   m_election_watchdog_event =
-      Simulator::Schedule(m_peer_timeout, &RhpmanApp::TriggerElection, this);
+      Simulator::Schedule(m_peer_timeout, &RhpmanApp::ElectionWatchdog, this);
 }
 
 void RhpmanApp::ScheduleLookupTimeout(uint64_t requestID, uint64_t dataID) {
@@ -688,7 +782,7 @@ void RhpmanApp::ScheduleRefreshRoutingTable() {
   RefreshRoutingTable();
 
   m_table_update_event =
-      Simulator::Schedule(1.0_sec, &RhpmanApp::ScheduleRefreshRoutingTable, this);
+      Simulator::Schedule(m_table_refresh_interval, &RhpmanApp::ScheduleRefreshRoutingTable, this);
 }
 
 // ================================================
@@ -715,15 +809,30 @@ void RhpmanApp::HandleRequest(Ptr<Socket> socket) {
     if (CheckDuplicateMessage(message.id())) {
       NS_LOG_INFO("already received this message, dropping.");
       stats.incDuplicate();
-      return;
+      continue;
     }
     FlagIgnoreMessage(message.id());
+
+    // flooded broadcasts identify the node that sent them, the sender may only be forwarding it
+    uint32_t origin = message.origin() != 0 ? message.origin() : srcAddress;
+    if (origin == m_address) continue;
+
+    // keep flooding the broadcast while it has hops left
+    if (message.ttl() > 1) {
+      rhpman::packets::Message forward = message;
+      forward.set_ttl(message.ttl() - 1);
+      Simulator::Schedule(
+          Seconds(m_forwardJitter->GetValue()),
+          &RhpmanApp::ForwardBroadcast,
+          this,
+          GeneratePacket(forward));
+    }
 
     // switch based on message type
     if (message.has_ping()) {
       stats.incReceived(Stats::Type::PING);
       HandlePing(
-          srcAddress,
+          origin,
           message.ping().delivery_probability(),
           message.ping().fitness(),
           message.ping().replicating_node());
@@ -737,27 +846,23 @@ void RhpmanApp::HandleRequest(Ptr<Socket> socket) {
       HandleElectionRequest();
     } else if (message.has_store()) {
       stats.incReceived(Stats::Type::STORE);
-      rhpman::packets::DataItem item = message.store().data();
-      HandleStore(
-          srcAddress,
-          std::make_shared<DataItem>(item.data_id(), item.owner(), item.data()),
-          packet);
+      HandleStore(srcAddress, ToDataItem(message.store().data()), packet);
     } else if (message.has_request()) {
       stats.incReceived(Stats::Type::LOOKUP);
-      HandleLookup(message.request().requestor(), message.id(), message.request().data_id());
+      HandleLookup(
+          message.request().requestor(),
+          message.id(),
+          message.request().data_id(),
+          message.request().sigma());
     } else if (message.has_response()) {
       stats.incReceived(Stats::Type::LOOKUP_RESPONSE);
-      rhpman::packets::DataItem item = message.response().data();
-      HandleResponse(
-          message.response().request_id(),
-          std::make_shared<DataItem>(item.data_id(), item.owner(), item.data()));
+      HandleResponse(message.response().request_id(), ToDataItem(message.response().data()));
     } else if (message.has_transfer()) {
       stats.incReceived(Stats::Type::TRANSFER);
       std::vector<std::shared_ptr<DataItem>> items;
 
       for (auto i = 0; i < message.transfer().items_size(); i++) {
-        rhpman::packets::DataItem item = message.transfer().items(i);
-        items.push_back(std::make_shared<DataItem>(item.data_id(), item.owner(), item.data()));
+        items.push_back(ToDataItem(message.transfer().items(i)));
       }
 
       HandleTransfer(items, message.transfer().stepup());
@@ -774,23 +879,31 @@ void RhpmanApp::HandlePing(
     double profile,
     double fitness,
     bool isReplicatingNode) {
+  if (nodeID == m_address) return;
+
   m_peerProfiles[nodeID] = profile;
   m_peerFitness[nodeID] = fitness;
   ScheduleProfileTimeout(nodeID);
 
   if (isReplicatingNode) {
-    m_election_watchdog_event.Cancel();
-    m_replicating_nodes.insert(nodeID);
+    // heard from a replica holder, push back the election watchdog
+    ScheduleElectionWatchdog();
 
-    if (m_replicating_nodes.find(nodeID) == m_replicating_nodes.end()) {
-      TransferBuffer(nodeID);
+    // carried data is handed to every replica holder met in the disseminating zone, each item only
+    // once per holder (paper 4.1). An empty transfer is only sent when a holder is first met.
+    bool isNew = m_replicating_nodes.insert(nodeID).second;
+    if (m_zone.find(nodeID) != m_zone.end()) {
+      TransferBuffer(nodeID, isNew);
     }
+  } else {
+    // the node is no longer (or never was) a replica holder
+    m_replicating_nodes.erase(nodeID);
   }
 
   // if the peer has a higher value then the current node, send items in the buffer to that node
   // this is optional
   if (m_optionCarrierForwarding && profile > CalculateProfile()) {
-    TransferBuffer(nodeID);
+    TransferBuffer(nodeID, true);
   }
 }
 
@@ -798,19 +911,28 @@ void RhpmanApp::HandlePing(
 // step up: old === new             -> insert into list
 // step down: new == 0              -> remove from list
 // handover: old != new, new != 0   -> remove old from list, insert new into list
+// A step down does not trigger an election directly (paper 4.6), the election watchdog will start
+// one if no replica holder can be reached for a while.
 void RhpmanApp::HandleModeChange(uint32_t oldNode, uint32_t newNode) {
-  if (oldNode == newNode) {
-    m_replicating_nodes.insert(newNode);
-  } else if (newNode == 0) {
+  if (oldNode != newNode) {
     m_replicating_nodes.erase(oldNode);
-    TriggerElection();
-  } else {
-    m_replicating_nodes.erase(oldNode);
+  }
+
+  if (newNode != 0 && newNode != m_address) {
     m_replicating_nodes.insert(newNode);
+    // a replica holder was announced, push back the election watchdog
+    ScheduleElectionWatchdog();
   }
 }
 
 void RhpmanApp::HandleElectionRequest() {
+  // existing replica holders do not take part in a re-election, they only leave the role when they
+  // exit the network (paper 4.6)
+  if (m_role == Role::REPLICATING) {
+    NS_LOG_DEBUG("replica holders do not take part in re-elections");
+    return;
+  }
+
   // check if currently running an election
   if (Simulator::Now() < m_min_election_time) {
     NS_LOG_DEBUG("too early to run another election");
@@ -820,7 +942,8 @@ void RhpmanApp::HandleElectionRequest() {
   RunElection();
 }
 
-void RhpmanApp::HandleLookup(uint32_t nodeID, uint64_t requestID, uint64_t dataID) {
+// sigma is the delivery probability of the requesting node and is used for the whole lookup
+void RhpmanApp::HandleLookup(uint32_t nodeID, uint64_t requestID, uint64_t dataID, double sigma) {
   std::shared_ptr<DataItem> res = CheckLocalStorage(dataID);
 
   if (res != NULL) {
@@ -829,42 +952,54 @@ void RhpmanApp::HandleLookup(uint32_t nodeID, uint64_t requestID, uint64_t dataI
   }
 
   // I dont have the answer but ask other nodes if they have it
-  RunProbabilisticLookup(requestID, dataID, nodeID);
+  RunProbabilisticLookup(requestID, dataID, nodeID, sigma);
 }
 
 uint32_t RhpmanApp::HandleTransfer(std::vector<std::shared_ptr<DataItem>> data, bool stepUp) {
-  uint32_t stored = 0;
-  for (auto it = data.begin(); it != data.end(); ++it) {
-    if (!(m_role == Role::REPLICATING ? m_storage : m_buffer).StoreItem(*it)) {
-      NS_LOG_DEBUG("not enough space to store all the items");
-      break;
-    }
-    stored++;
-  }
-
-  if (stepUp) {
+  // take over the role first so the handed over data ends up in storage and not the buffer. A node
+  // that is low on energy itself would exit again right away and hand the data on in a loop, it
+  // only carries the data instead.
+  if (stepUp && m_role != Role::REPLICATING && !IsLowBattery()) {
     MakeReplicaHolderNode();
   }
+
+  uint32_t stored = 0;
+  for (auto it = data.begin(); it != data.end(); ++it) {
+    if (m_role == Role::REPLICATING) {
+      if (StoreReplica(*it)) stored++;
+      continue;
+    }
+
+    // only keep versions that are newer than the one this node already has
+    if (GetKnownVersion((*it)->getID()) >= (int64_t)(*it)->getVersion()) continue;
+    if (m_storage.HasItem((*it)->getID())) m_storage.ReplaceItem(*it);
+    if (CarryItem(*it)) stored++;
+  }
+
   return stored;
 }
 
 void RhpmanApp::HandleStore(uint32_t nodeID, std::shared_ptr<DataItem> data, Ptr<Packet> message) {
-  // check to see if the node already has the data item in the buffer
-  if (CheckLocalStorage(data->getID()) != NULL) return;
+  // the same data is only handled once, versions that are not newer are discarded (paper 4.1, 4.4)
+  if (GetKnownVersion(data->getID()) >= (int64_t)data->getVersion()) return;
 
   // if it is a replicating node store the data item
   if (m_role == Role::REPLICATING) {
-    if (!m_storage.StoreItem(data)) {
+    if (!StoreReplica(data)) {
       NS_LOG_DEBUG("not enough space to store the data item");
     }
     return;
   }
 
+  // keep a stored copy (e.g. of a former replica holder) up to date
+  if (m_storage.HasItem(data->getID())) m_storage.ReplaceItem(data);
+
   SemiProbabilisticSend(message, nodeID, m_forwardingThreshold, Stats::Type::STORE);
 
-  if (CalculateProfile() > m_carryingThreshold) {
-    if (!m_buffer.StoreItem(data)) {
-      NS_LOG_DEBUG("not enough space in the buffer to store the data item");
+  if (CalculateProfile() >= m_carryingThreshold && CarryItem(data)) {
+    // the replica holders in the zone just got the data directly, do not hand it to them again
+    for (auto node : GetReplicaHoldersInZone()) {
+      m_bufferDelivered[data->getID()].insert(node);
     }
   }
 }
@@ -902,13 +1037,17 @@ bool RhpmanApp::CheckDuplicateMessage(uint64_t messageID) {
 
 void RhpmanApp::FlagIgnoreMessage(uint64_t messageID) { m_received_messages.insert(messageID); }
 
-void RhpmanApp::RunProbabilisticLookup(uint64_t requestID, uint64_t dataID, uint32_t srcNode) {
-  // ask replica holder nodes
-  if (m_replicating_nodes.size() != 0) {
-    LookupFromReplicaHolders(dataID, requestID, srcNode);
+void RhpmanApp::RunProbabilisticLookup(
+    uint64_t requestID,
+    uint64_t dataID,
+    uint32_t srcNode,
+    double sigma) {
+  // ask the replica holder nodes in the disseminating zone directly
+  std::set<uint32_t> replicas = GetReplicaHoldersInZone();
+  if (replicas.size() != 0) {
+    LookupFromReplicaHolders(dataID, requestID, srcNode, sigma, replicas);
   } else {
-    // run semi probabilistic lookup
-    double sigma = CalculateProfile();
+    // run semi probabilistic lookup, sigma is the delivery probability of the requesting node
     Ptr<Packet> message = GenerateLookup(requestID, dataID, sigma, srcNode);
 
     SemiProbabilisticSend(message, srcNode, sigma, Stats::Type::LOOKUP);
@@ -918,7 +1057,7 @@ void RhpmanApp::RunProbabilisticLookup(uint64_t requestID, uint64_t dataID, uint
 void RhpmanApp::RunElection() {
   m_min_election_time = Simulator::Now() + m_election_cooldown;
 
-  SendPing();  // this is scheduled to calculate node fitnesses
+  SendPing(true);  // share this nodes fitness with the h_r election neighborhood
   ScheduleElectionCheck();
 }
 
@@ -942,17 +1081,35 @@ void RhpmanApp::MakeReplicaHolderNode() {
 void RhpmanApp::MakeNonReplicaHolderNode() {
   m_role = Role::NON_REPLICATING;
   m_replica_exit_event.Cancel();
-  SendRoleChange(0);
   stats.incStepDown();
 
+  // hand the stored data over to the fittest node within h hops (paper 4.6), if there is no such
+  // node just step down, there is nobody to give the data to.
   uint32_t newReplicaNode = GetNextBestReplicaNode();
-  TransferStorage(newReplicaNode, true);
+  SendRoleChange(newReplicaNode);
+  if (newReplicaNode != 0) {
+    TransferStorage(newReplicaNode, true);
+  }
 }
 
 // this will send the synchonous data lookup requests to all of the known replica holder nodes
-void RhpmanApp::LookupFromReplicaHolders(uint64_t dataID, uint64_t requestID, uint32_t srcNode) {
-  Ptr<Packet> message = GenerateLookup(requestID, dataID, 0, srcNode);
-  SendToNodes(message, m_replicating_nodes, Stats::Type::LOOKUP);
+void RhpmanApp::LookupFromReplicaHolders(
+    uint64_t dataID,
+    uint64_t requestID,
+    uint32_t srcNode,
+    double sigma,
+    const std::set<uint32_t> replicas) {
+  Ptr<Packet> message = GenerateLookup(requestID, dataID, sigma, srcNode);
+  SendToNodes(message, replicas, Stats::Type::LOOKUP);
+}
+
+// the known replica holders that are within the disseminating zone (h hops)
+std::set<uint32_t> RhpmanApp::GetReplicaHoldersInZone() const {
+  std::set<uint32_t> replicas;
+  for (auto node : m_replicating_nodes) {
+    if (m_zone.find(node) != m_zone.end()) replicas.insert(node);
+  }
+  return replicas;
 }
 
 // this will generate the ID value to use for the requests this is a static function that should be
@@ -966,7 +1123,9 @@ std::set<uint32_t> RhpmanApp::GetRecipientAddresses(double sigma) {
   std::set<uint32_t> addresses;
 
   for (auto it = m_peerProfiles.begin(); it != m_peerProfiles.end(); ++it) {
-    if (it->second >= sigma) addresses.insert(it->first);
+    if (it->second >= sigma && m_zone.find(it->first) != m_zone.end()) {
+      addresses.insert(it->first);
+    }
   }
 
   return addresses;
@@ -992,11 +1151,26 @@ std::set<uint32_t> RhpmanApp::FilterAddress(const std::set<uint32_t> addresses, 
   return filtered;
 }
 
-// call this to send the all of the contents of the buffer to a new node
-void RhpmanApp::TransferBuffer(uint32_t nodeID) {
-  SendStorage(nodeID, StorageType::BUFFER, false);
-  // remove items from the buffer once they have been transferer so they cant be forwarded again
-  m_buffer.ClearStorage();
+// hand the carried items that were not given to this node yet over to it, the items stay in the
+// buffer so they can still be delivered to other receivers (paper 4.1). An empty transfer is only
+// sent when allowed and the OptionalNoEmptyTransfers option is not set.
+void RhpmanApp::TransferBuffer(uint32_t nodeID, bool allowEmpty) {
+  std::vector<std::shared_ptr<DataItem>> items;
+  for (auto& item : m_buffer.GetAll()) {
+    auto delivered = m_bufferDelivered.find(item->getID());
+    if (delivered == m_bufferDelivered.end() || delivered->second.count(nodeID) == 0) {
+      items.push_back(item);
+    }
+  }
+
+  if (items.empty() && (m_optionalNoEmptyTransfers || !allowEmpty)) return;
+
+  Ptr<Packet> message = GenerateTransfer(items, false);
+  SendMessage(Ipv4Address(nodeID), message, Stats::Type::TRANSFER);
+
+  for (auto& item : items) {
+    m_bufferDelivered[item->getID()].insert(nodeID);
+  }
 }
 
 void RhpmanApp::TransferStorage(uint32_t nodeID, bool stepUp) {
@@ -1034,35 +1208,45 @@ double RhpmanApp::GetEnergyLevel() const {
   }
   return energySource->GetEnergyFraction();
 }
+// below the low power threshold a replica holder exits the role (paper 4.6)
+bool RhpmanApp::IsLowBattery() const { return GetEnergyLevel() < m_low_power_threshold; }
+
 double RhpmanApp::GetWeightedEnergyLevel() const { return m_we * GetEnergyLevel(); }
 
 double RhpmanApp::CalculateElectionFitness() const {
-  double changeDegree = CalculateChangeDegree();
+  // U_cdc is 0 / 0 for a node that had no neighbors at all in the last T seconds, which is also the
+  // case for every node until its routing table has converged. Such a node does not have a stable
+  // neighborhood, so rate it as the most mobile instead of letting M = 0 make it the fittest node.
+  double changeDegree = m_peerTable.HadNeighbors() ? CalculateChangeDegree() : 1;
 
-  double fitness;
-  if (isEqual(changeDegree, 0)) {
-    fitness = DBL_MAX;
-  } else {
-    fitness = (GetWeightedStorageSpace() + GetWeightedEnergyLevel()) / changeDegree;
-  }
+  // f = C / M. A node whose neighborhood did not change at all (M = 0) is the most stable, clamp M
+  // to a value smaller than any real change degree so it still wins over mobile nodes but nodes
+  // that are equally stable are still ordered by their capacity.
+  const double minChangeDegree = 1e-6;
+  double capacity = GetWeightedStorageSpace() + GetWeightedEnergyLevel();
 
-  return fitness;
+  return capacity / std::max(changeDegree, minChangeDegree);
 }
 
 void RhpmanApp::PowerLossHandler() {
   // this call back will be called over and over again while there is no power
   // only handle the event once
-  if (!m_lowBattery) return;
-  m_lowBattery = false;
+  if (m_lowBattery) return;
+  m_lowBattery = true;
 
   stats.incPowerloss();
   std::cerr << "Node: " << GetNode()->GetId() << " lost power at: " << Simulator::Now().GetSeconds()
             << "\n";
+
+  // the node is exiting the network, try to hand over its data first (paper 4.6)
+  if (m_state == State::RUNNING && m_role == Role::REPLICATING) {
+    MakeNonReplicaHolderNode();
+  }
 }
 
 void RhpmanApp::PowerRechargedHandler() {
-  if (m_lowBattery) return;
-  m_lowBattery = true;
+  if (!m_lowBattery) return;
+  m_lowBattery = false;
 
   stats.incPowerRecharge();
   std::cerr << "Node: " << GetNode()->GetId()
@@ -1084,7 +1268,7 @@ double RhpmanApp::CalculateChangeDegree() const { return m_peerTable.ComputeChan
 double RhpmanApp::CalculateColocation() const {
   if (m_role == Role::REPLICATING) return 1;
 
-  return m_replicating_nodes.size() == 0 ? 0 : 1;
+  return GetReplicaHoldersInZone().size() == 0 ? 0 : 1;
 }
 
 // ================================================
@@ -1096,7 +1280,7 @@ void RhpmanApp::ExitCheck() {
 
   if (m_role != Role::REPLICATING) return;
 
-  if (GetEnergyLevel() < m_low_power_threshold) {
+  if (IsLowBattery()) {
     MakeNonReplicaHolderNode();
   }
 }
@@ -1124,7 +1308,8 @@ void RhpmanApp::TriggerElection() {
     return;
   }
 
-  if (m_role == Role::REPLICATING && m_replicating_nodes.size() > 0) {
+  // only start an election if this node can not reach any replica holder (paper 4.6)
+  if (m_role == Role::REPLICATING || m_replicating_nodes.size() > 0) {
     NS_LOG_DEBUG("Still have replicating nodes in list, dont run election");
     return;
   }
@@ -1133,6 +1318,11 @@ void RhpmanApp::TriggerElection() {
 
   SendStartElection();
   RunElection();
+}
+
+void RhpmanApp::ElectionWatchdog() {
+  TriggerElection();
+  ScheduleElectionWatchdog();
 }
 
 void RhpmanApp::CancelEventMap(std::map<uint32_t, EventId> events) {
@@ -1150,24 +1340,49 @@ void RhpmanApp::CancelEventMap(std::map<uint64_t, EventId> events) {
 // this will be triggered after an election delay to check to see if the current node should become
 // a replication node announce to all the other nodes the results if the status is changing
 void RhpmanApp::CheckElectionResults() {
+  // a replica holder is not a candidate in a re-election and is never demoted by one (paper 4.6)
+  if (m_role == Role::REPLICATING) return;
+
   Role newRole = GetNewRole();
   ChangeRole(newRole);
 }
 
 RhpmanApp::Role RhpmanApp::GetNewRole() {
+  // the node with the highest fitness in the h_r neighborhood wins, ties go to the lowest address
+  // so that exactly one of the tied nodes becomes a replica holder. The peer values were reported
+  // up to an election period ago and the energy level keeps draining, so fitness values within a
+  // small relative tolerance are treated as equal, otherwise every node would compare its current
+  // (slightly lower) fitness against the older values of its peers and nobody would win.
+  // a node that is about to leave the network would hand the role straight back (paper 4.6)
+  if (IsLowBattery()) return Role::NON_REPLICATING;
+
+  // replicating nodes are spaced at least h_r hops apart (paper 4.2) and an election is only needed
+  // where no replica holder can be accessed (paper 4.6). A node that knows a replica holder in its
+  // h_r neighborhood (they flood their pings and role changes h_r hops) keeps sharing its fitness
+  // but does not step up.
+  if (!m_replicating_nodes.empty()) return Role::NON_REPLICATING;
+
+  const double tolerance = 1e-3;
   double myFitness = CalculateElectionFitness();
   for (auto it = m_peerFitness.begin(); it != m_peerFitness.end(); ++it) {
-    if (myFitness < it->second) return Role::NON_REPLICATING;
+    bool tied = std::fabs(myFitness - it->second) <= tolerance * std::max(myFitness, it->second) ||
+                isEqual(myFitness, it->second);
+    if ((!tied && myFitness < it->second) || (tied && it->first < m_address)) {
+      return Role::NON_REPLICATING;
+    }
   }
 
   return Role::REPLICATING;
 }
 
+// the fittest known node within h hops, 0 if there is no candidate
 uint32_t RhpmanApp::GetNextBestReplicaNode() {
   double fitness = 0;
   uint32_t node = 0;
   for (auto it = m_peerFitness.begin(); it != m_peerFitness.end(); ++it) {
-    if (fitness < it->second) {
+    if (it->first == m_address || m_zone.find(it->first) == m_zone.end()) continue;
+
+    if (node == 0 || fitness < it->second) {
       fitness = it->second;
       node = it->first;
     }
@@ -1180,9 +1395,11 @@ uint32_t RhpmanApp::GetNextBestReplicaNode() {
 void RhpmanApp::ProfileTimeout(uint32_t nodeID) {
   m_peerProfiles.erase(nodeID);
   m_peerFitness.erase(nodeID);
-  m_replicating_nodes.erase(nodeID);
 
-  TriggerElection();
+  // only losing a replica holder can leave this node without access to one
+  if (m_replicating_nodes.erase(nodeID) != 0) {
+    TriggerElection();
+  }
 }
 
 // ================================================
@@ -1206,6 +1423,126 @@ std::shared_ptr<DataItem> RhpmanApp::CheckLocalStorage(uint64_t dataID) {
   return NULL;
 }
 
+// the newest version of the item this node has seen (stored, carried or held back), -1 if none
+int64_t RhpmanApp::GetKnownVersion(uint64_t dataID) const {
+  int64_t version = -1;
+
+  for (const Storage* store : {&m_storage, &m_buffer}) {
+    if (store->HasItem(dataID)) {
+      version = std::max<int64_t>(version, store->GetItem(dataID)->getVersion());
+    }
+  }
+
+  auto pending = m_outOfOrder.find(dataID);
+  if (pending != m_outOfOrder.end() && !pending->second.empty()) {
+    version = std::max<int64_t>(version, pending->second.rbegin()->first);
+  }
+
+  return version;
+}
+
+// a replica holder applies the updates of an item in ascending version order, updates that arrive
+// before the versions in between are held back until the gap is filled (paper 4.4).
+// true if the item was stored or held back
+bool RhpmanApp::StoreReplica(std::shared_ptr<DataItem> data) {
+  std::shared_ptr<DataItem> current = m_storage.GetItem(data->getID());
+
+  if (current == nullptr) {
+    // the first copy this node gets, there is nothing to order it against
+    if (!m_storage.StoreItem(data)) return false;
+    ApplyOutOfOrder(data->getID());
+    return true;
+  }
+
+  if (data->getVersion() <= current->getVersion()) return false;
+
+  if (data->getVersion() == current->getVersion() + 1) {
+    m_storage.ReplaceItem(data);
+    ApplyOutOfOrder(data->getID());
+    return true;
+  }
+
+  HoldOutOfOrder(data);
+  return true;
+}
+
+void RhpmanApp::HoldOutOfOrder(std::shared_ptr<DataItem> data) {
+  std::map<uint32_t, std::shared_ptr<DataItem>>& pending = m_outOfOrder[data->getID()];
+  pending[data->getVersion()] = data;
+
+  // the buffer is small, when it is full stop waiting for the missing versions
+  if (pending.size() > m_outOfOrderBufferSize) {
+    SkipMissingVersions(data->getID(), pending.begin()->first);
+    return;
+  }
+
+  // the missing versions might never arrive, only wait for them for a while
+  if (!m_outOfOrderTimeout.IsZero()) {
+    Simulator::Schedule(
+        m_outOfOrderTimeout,
+        &RhpmanApp::SkipMissingVersions,
+        this,
+        data->getID(),
+        data->getVersion());
+  }
+}
+
+// apply the held back updates that directly follow the stored version
+void RhpmanApp::ApplyOutOfOrder(uint64_t dataID) {
+  auto found = m_outOfOrder.find(dataID);
+  if (found == m_outOfOrder.end()) return;
+
+  std::map<uint32_t, std::shared_ptr<DataItem>>& pending = found->second;
+  std::shared_ptr<DataItem> current = m_storage.GetItem(dataID);
+
+  while (current != nullptr && !pending.empty() &&
+         pending.begin()->first <= current->getVersion() + 1) {
+    if (pending.begin()->first == current->getVersion() + 1) {
+      m_storage.ReplaceItem(pending.begin()->second);
+      current = pending.begin()->second;
+    }
+    pending.erase(pending.begin());
+  }
+
+  if (pending.empty()) m_outOfOrder.erase(found);
+}
+
+// stop waiting for the versions missing before uptoVersion, the held back updates up to that
+// version are applied in order
+void RhpmanApp::SkipMissingVersions(uint64_t dataID, uint32_t uptoVersion) {
+  while (true) {
+    auto found = m_outOfOrder.find(dataID);
+    if (found == m_outOfOrder.end() || found->second.empty()) break;
+    if (found->second.begin()->first > uptoVersion) break;
+
+    std::shared_ptr<DataItem> next = found->second.begin()->second;
+    found->second.erase(found->second.begin());
+
+    std::shared_ptr<DataItem> current = m_storage.GetItem(dataID);
+    if (current != nullptr && next->getVersion() > current->getVersion()) {
+      m_storage.ReplaceItem(next);
+    }
+    ApplyOutOfOrder(dataID);
+  }
+
+  auto found = m_outOfOrder.find(dataID);
+  if (found != m_outOfOrder.end() && found->second.empty()) m_outOfOrder.erase(found);
+}
+
+// carry the item in the buffer, a newer version replaces the carried one and has to be delivered
+// again. The buffer is managed first come first served (paper 4.1): when it is full the item that
+// arrived first is dropped to make space.
+bool RhpmanApp::CarryItem(std::shared_ptr<DataItem> data) {
+  if (!m_buffer.HasItem(data->getID()) && m_buffer.GetFreeSpace() == 0) {
+    uint64_t oldest = m_buffer.GetOldestID();
+    m_buffer.RemoveItem(oldest);
+    m_bufferDelivered.erase(oldest);
+  }
+
+  m_bufferDelivered.erase(data->getID());
+  return m_buffer.ReplaceItem(data);
+}
+
 std::string RhpmanApp::GetRoutingTableString() {
   Ptr<Ipv4> ipv4 = GetNode()->GetObject<Ipv4>();
   Ptr<Ipv4RoutingProtocol> table = ipv4->GetRoutingProtocol();
@@ -1221,12 +1558,25 @@ uint32_t RhpmanApp::CountExpectedRecipients(uint32_t hops) {
   return Table::GetNeighbors(GetRoutingTableString(), hops).size();
 }
 
-void RhpmanApp::RefreshRoutingTable() { m_peerTable.UpdateTable(GetRoutingTableString()); }
+void RhpmanApp::RefreshRoutingTable() {
+  m_peerTable.UpdateTable(GetRoutingTableString());
+  m_zone = m_peerTable.GetCurrentNeighbors();
+}
 
 void RhpmanApp::CleanUp() { google::protobuf::ShutdownProtobufLibrary(); }
 
 void RhpmanApp::SuccessfulLookup(std::shared_ptr<DataItem> data) {
   stats.incSuccess();
+
+  // the node remembers the version of its last successful access, getting an older version means
+  // the data is stale (paper 4.4)
+  auto last = m_lastAccessedVersion.find(data->getID());
+  if (last != m_lastAccessedVersion.end() && data->getVersion() < last->second) {
+    stats.incStale();
+  } else {
+    m_lastAccessedVersion[data->getID()] = data->getVersion();
+  }
+
   if (!m_success.IsNull()) m_success(data);
 }
 

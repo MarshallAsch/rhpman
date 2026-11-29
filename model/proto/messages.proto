@@ -5,6 +5,8 @@ package rhpman.packets;
 message Message {
     uint64 id = 1;              // DO NOT SET THIS TO 0
     uint64 timestamp = 2;
+    uint32 ttl = 10;            // hops remaining for flooded broadcasts (0 = do not forward)
+    uint32 origin = 11;         // address of the node that originated a flooded broadcast
 
     oneof payload {
         Ping ping = 3;
@@ -60,4 +62,5 @@ message DataItem {
     uint64 data_id = 1;
     uint32 owner = 2;
     bytes data = 3;
+    uint32 version = 4;         // incremented by the owner on every update (paper 4.4)
 }

@@ -6,6 +6,7 @@
 // An essential include is test.h
 #include "ns3/test.h"
 
+#include "algorithm-tests.h"
 #include "dataItem-tests.h"
 #include "rhpman-tests.h"
 #include "stats-tests.h"
@@ -275,6 +276,47 @@ RhpmanTestSuite::RhpmanTestSuite() : TestSuite("rhpman", Type::UNIT) {
   AddTestCase(new StatsQueryDelayHigher, TestCase::Duration::QUICK);
   AddTestCase(new StatsQueryDelayLower, TestCase::Duration::QUICK);
   AddTestCase(new StatsQueryDelayMultiple, TestCase::Duration::QUICK);
+
+  // protocol / algorithm regression tests
+  AddTestCase(new FloodedPingReachesNeighborhood, TestCase::Duration::QUICK);
+  AddTestCase(new CarrierDeliversEachItemOncePerHolder, TestCase::Duration::QUICK);
+  AddTestCase(new PingNonReplicatingRemovesReplica, TestCase::Duration::QUICK);
+  AddTestCase(new PingFromReplicaRearmsWatchdog, TestCase::Duration::QUICK);
+  AddTestCase(new TransferStepUpStoresInStorage, TestCase::Duration::QUICK);
+  AddTestCase(new NextBestReplicaNoCandidate, TestCase::Duration::QUICK);
+  AddTestCase(new StepDownWithoutCandidateSendsNoTransfer, TestCase::Duration::QUICK);
+  AddTestCase(new PowerLossHandledOnce, TestCase::Duration::QUICK);
+  AddTestCase(new ElectionFitnessFiniteWhenStable, TestCase::Duration::QUICK);
+  AddTestCase(new ElectionTieBrokenByAddress, TestCase::Duration::QUICK);
+  AddTestCase(new NoElectionWhenReplicaKnown, TestCase::Duration::QUICK);
+  AddTestCase(new NoElectionOnNonReplicaPeerTimeout, TestCase::Duration::QUICK);
+  AddTestCase(new NoElectionOnStepDownAnnouncement, TestCase::Duration::QUICK);
+  AddTestCase(new CarryAtCarryingThreshold, TestCase::Duration::QUICK);
+  AddTestCase(new LookupUsesRequestSigma, TestCase::Duration::QUICK);
+  AddTestCase(new ColocationRequiresReplicaInZone, TestCase::Duration::QUICK);
+  AddTestCase(new LookupOnlyToReplicasInZone, TestCase::Duration::QUICK);
+  AddTestCase(new TableWithoutHistory, TestCase::Duration::QUICK);
+  AddTestCase(new PeerTableSizedForProfileDelay, TestCase::Duration::QUICK);
+  AddTestCase(new StopTwiceCountsPendingOnce, TestCase::Duration::QUICK);
+  AddTestCase(new SaveBeforeStartKeepsItem, TestCase::Duration::QUICK);
+  AddTestCase(new ForwardedCountsAsTransmissionOnly, TestCase::Duration::QUICK);
+  AddTestCase(new DataItemVersionSerialized, TestCase::Duration::QUICK);
+  AddTestCase(new ReplicaKeepsNewestVersion, TestCase::Duration::QUICK);
+  AddTestCase(new ReplicaBuffersOutOfOrderUpdates, TestCase::Duration::QUICK);
+  AddTestCase(new OutOfOrderGapSkippedWhenFull, TestCase::Duration::QUICK);
+  AddTestCase(new OutOfOrderGapSkippedAfterTimeout, TestCase::Duration::QUICK);
+  AddTestCase(new CarrierKeepsNewestVersion, TestCase::Duration::QUICK);
+  AddTestCase(new OwnerUpdateIsDisseminated, TestCase::Duration::QUICK);
+  AddTestCase(new StaleLookupCounted, TestCase::Duration::QUICK);
+  AddTestCase(new CarrierIgnoresHolderOutsideZone, TestCase::Duration::QUICK);
+  AddTestCase(new CarrierEmptyTransferOnlyOnFirstContact, TestCase::Duration::QUICK);
+  AddTestCase(new CarrierBufferFcfs, TestCase::Duration::QUICK);
+  AddTestCase(new ReplicaIgnoresElectionRequest, TestCase::Duration::QUICK);
+  AddTestCase(new ReplicaNotDemotedByElection, TestCase::Duration::QUICK);
+  AddTestCase(new KnownReplicaBlocksStepUp, TestCase::Duration::QUICK);
+  AddTestCase(new IsolatedNodeNotFittest, TestCase::Duration::QUICK);
+  AddTestCase(new LowBatteryNotElected, TestCase::Duration::QUICK);
+  AddTestCase(new LowBatteryRefusesHandover, TestCase::Duration::QUICK);
 }
 
 // Do not forget to allocate an instance of this TestSuite

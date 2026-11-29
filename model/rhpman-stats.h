@@ -44,10 +44,13 @@ class Stats {
 
   // stats related to data items
   void incSave();
+  void incUpdate();
   void incLookup();
   void incSuccess();
   void incFailed();
   void incLate();
+  // a lookup got an older version than the one this node got in its last successful access
+  void incStale();
   void incCache();
   void incPowerloss();
   void incPowerRecharge();
@@ -62,16 +65,20 @@ class Stats {
 
   // stats related to messages
   void addSent(Type type, uint32_t expectedRecipients = 1);
+  // a re-broadcast of a flooded message, counts as a transmission but not as a new message
+  void addForwarded();
   void incReceived(Type type);
 
   void Print(std::string prefix = "");
   void Reset();
 
   uint64_t getSave() const;
+  uint64_t getUpdate() const;
   uint64_t getLookup() const;
   uint64_t getSuccess() const;
   uint64_t getFailed() const;
   uint64_t getLate() const;
+  uint64_t getStale() const;
   uint64_t getCache() const;
   uint64_t getPowerloss() const;
   uint64_t getPowerRecharge() const;

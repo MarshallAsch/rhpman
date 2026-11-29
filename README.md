@@ -107,6 +107,12 @@ RHPMAN paper cited at the top of this document.
 ./ns3 run 'rhpman-example --printHelp'  # <-- mind the quotes!
 ```
 
+The `--radioModel` parameter selects the wifi channel. `disk` (the default)
+is an ideal disk: full connectivity within `--wifiRadius`, none beyond it, as
+in the RHPMAN paper. `ns3` uses ns-3's default `LogDistance` propagation loss
+with the `--wifiRadius` cutoff on top; on ns-3.49 this limits the usable range
+to roughly 51 m because of the -82 dBm preamble detection threshold.
+
 You can view an animation of the simulation using `NetAnim`, which is
 available from https://gitlab.com/nsnam/netanim. To do so, run the following:
 

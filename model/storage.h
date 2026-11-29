@@ -19,8 +19,11 @@
 #ifndef __RHPMAN_STORAGE_H
 #define __RHPMAN_STORAGE_H
 
+#include <list>
+#include <map>
 #include <memory>
 #include <set>  // std::set
+#include <vector>
 
 #include "ns3/uinteger.h"
 
@@ -37,6 +40,7 @@ class Storage {
   // std::vector<std::shared_ptr<DataItem> > m_storage;
 
   std::map<uint64_t, std::shared_ptr<DataItem> > m_storage;
+  std::list<uint64_t> m_order;  // item IDs in the order they arrived, oldest first
 
  public:
   Storage();
@@ -45,11 +49,16 @@ class Storage {
 
   void Init(uint32_t capacity);
   bool StoreItem(std::shared_ptr<DataItem> data);
-  std::shared_ptr<DataItem> GetItem(uint64_t dataID);
+  // store the item, replacing a stored item with the same ID (a newer version), the replaced item
+  // counts as a new arrival. false if the item is not stored yet and there is no space.
+  bool ReplaceItem(std::shared_ptr<DataItem> data);
+  std::shared_ptr<DataItem> GetItem(uint64_t dataID) const;
   bool RemoveItem(uint64_t dataID);
   void ClearStorage();
 
   bool HasItem(uint64_t dataID) const;
+  // the ID of the item that arrived first, 0 if nothing is stored
+  uint64_t GetOldestID() const;
 
   std::vector<std::shared_ptr<DataItem> > GetAll() const;
   uint32_t GetFreeSpace() const;

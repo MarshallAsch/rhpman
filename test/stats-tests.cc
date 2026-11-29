@@ -498,10 +498,12 @@ StatsQueryDelayMultiple::StatsQueryDelayMultiple()
 
 static const std::string defaultStatsString =
     "TotalSaves\t0\n"
+    "TotalUpdates\t0\n"
     "TotalLookups\t0\n"
     "TotalSuccess\t0\n"
     "TotalFailed\t0\n"
     "TotalLate\t0\n"
+    "TotalStale\t0\n"
     "TotalCacheHits\t0\n"
     "TotalPending\t0\n"
     "TotalStepUp\t0\n"
@@ -542,10 +544,12 @@ static const std::string defaultStatsString =
 
 static const std::string prefixedStatsString =
     "FinalTotalSaves\t0\n"
+    "FinalTotalUpdates\t0\n"
     "FinalTotalLookups\t0\n"
     "FinalTotalSuccess\t0\n"
     "FinalTotalFailed\t0\n"
     "FinalTotalLate\t0\n"
+    "FinalTotalStale\t0\n"
     "FinalTotalCacheHits\t0\n"
     "FinalTotalPending\t0\n"
     "FinalTotalStepUp\t0\n"

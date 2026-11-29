@@ -124,8 +124,9 @@ void DataAccess::StartApplication() {
     scheduleLookup();
   }
 
+  // the first update is published one update interval after the original item
   if (m_role == Role::OWNER && m_update_generation_time.GetSeconds() != 0) {
-    scheduleUpdate();
+    Simulator::Schedule(GenerateUpdateDelay(), &DataAccess::scheduleUpdate, this);
   }
 }
 
@@ -137,6 +138,7 @@ void DataAccess::StopApplication() {
   }
   if (m_state == State::STOPPED) {
     NS_LOG_DEBUG("Ignoring DataAccess::StopApplication on already stopped instance");
+    return;
   }
 
   m_state = State::STOPPED;
@@ -166,7 +168,7 @@ void DataAccess::scheduleLookup() {
 void DataAccess::scheduleUpdate() {
   if (m_state != State::RUNNING) return;
 
-  NS_LOG_WARN("NOT YET IMPLEMENTED!!!");
+  UpdateDataItem();
 
   Simulator::Schedule(GenerateUpdateDelay(), &DataAccess::scheduleUpdate, this);
 }
@@ -191,13 +193,26 @@ uint32_t DataAccess::GetID() {
 }
 
 void DataAccess::CreateDataItem() {
-  uint8_t* payload = new uint8_t[m_dataSize];
+  uint8_t* payload = new uint8_t[m_dataSize]();
   auto data = std::make_shared<DataItem>(m_dataSize, m_nodeID, payload);
   delete[] payload;
 
+  m_dataID = data->getID();
+  m_dataVersion = data->getVersion();
   m_rhpman->Save(data);
 
   total_data_items++;
+}
+
+// the owner publishes a new version of its item, it is disseminated like the original (paper 4.4)
+void DataAccess::UpdateDataItem() {
+  if (m_dataID == 0) return;
+
+  m_dataVersion++;
+  auto data =
+      std::make_shared<DataItem>(m_dataID, m_nodeID, std::string(m_dataSize, '\0'), m_dataVersion);
+
+  m_rhpman->Update(data);
 }
 
 void DataAccess::lookup() {

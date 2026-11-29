@@ -187,10 +187,14 @@ int main(int argc, char* argv[]) {
   NS_ASSERT_MSG(stats.getLookup() == 0, "No lookups should have happened");
 
   NS_ASSERT_MSG(
-      stats.getStepUp() == 2,
+      stats.getStepUp() == 1,
       "one node should step up as an elected node, and it should not change");
   NS_ASSERT_MSG(stats.getStepDown() == 0, "no nodes should step down as replica holder nodes");
-  NS_ASSERT_MSG(stats.getSent(Stats::Type::ELECTION_REQUEST) == 0, "there should be no elections");
+  // the initial election already has a winner (a node without any routing history is rated as the
+  // most mobile, so both nodes report comparable fitness values), no re-election is needed
+  NS_ASSERT_MSG(
+      stats.getSent(Stats::Type::ELECTION_REQUEST) == 0,
+      "there should be no re-election");
 
   RhpmanApp::CleanUp();
 
