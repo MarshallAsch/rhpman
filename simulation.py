@@ -38,6 +38,10 @@ numThreads = int(os.environ.get('NUM_THREADS', 0))
 
 numThreads = None if numThreads == 0 else numThreads
 
+# device profile file for energyModel=phone (the copy shipped with the module)
+default_device_profiles = os.path.abspath(
+    os.path.join(ns_path, 'contrib/rhpman/examples/config/device-profiles.textproto'))
+
 def getNumNodes(param):
     return param['totalNodes']
 
@@ -82,6 +86,11 @@ param_combination = {
     'gridCols': [4],
     'wifiRadius': [100],
     'radioModel': ['disk'],
+    'mobilityModel': ['community'],
+    'mobilityTrace': [''],
+    'bodyLoss': [0],
+    'energyModel': ['battery'],
+    'deviceProfiles': [default_device_profiles],
     'partitionNodes': [8],
 
     'travellerVelocity': [20],

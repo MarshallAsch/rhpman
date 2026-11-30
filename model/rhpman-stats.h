@@ -54,6 +54,12 @@ class Stats {
   void incCache();
   void incPowerloss();
   void incPowerRecharge();
+  // a node started walking home to charge (--energyModel=phone)
+  void incChargeTrip();
+  // seconds a node spent charging, added when it stops charging
+  void addChargingTime(double seconds);
+  // print TotalChargeTrips / TotalChargingTime (off by default)
+  static void EnableChargingStats(bool enable);
   void incDuplicate();
 
   void incStepUp();
@@ -82,6 +88,8 @@ class Stats {
   uint64_t getCache() const;
   uint64_t getPowerloss() const;
   uint64_t getPowerRecharge() const;
+  uint64_t getChargeTrips() const;
+  double getChargingTime() const;
   uint64_t getPending() const;
   uint64_t getTotalSent() const;
   uint64_t getSent(Type type) const;

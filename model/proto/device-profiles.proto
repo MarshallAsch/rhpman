@@ -1,0 +1,101 @@
+// Smartphone fleet used by --energyModel=phone, written in protobuf text format
+// (see examples/config/device-profiles.textproto). Units are in the field names.
+syntax = "proto2";
+
+package rhpman.config;
+
+// A closed interval; min == max is a fixed value.
+message Range {
+    optional double min = 1;
+    optional double max = 2;
+}
+
+// GenericBatteryModel parameters. Either name a preset (from
+// ns3::energy::BatteryModel, e.g. "PANASONIC_CGR18650DA_LION") and optionally
+// override single values, or leave the preset out and give every value.
+message Battery {
+    optional string preset = 1;
+    // Rescales the preset/explicit cell to this design capacity: every capacity
+    // and the typical current scale with it, the internal resistance inversely
+    // (more capacity = more cells/area in parallel).
+    optional double design_capacity_ah = 2;
+
+    optional double full_voltage_v = 3;
+    optional double max_capacity_ah = 4;
+    optional double nominal_voltage_v = 5;
+    optional double nominal_capacity_ah = 6;
+    optional double exponential_voltage_v = 7;
+    optional double exponential_capacity_ah = 8;
+    optional double internal_resistance_ohm = 9;
+    optional double typical_current_a = 10;
+    optional double cutoff_voltage_v = 11;
+}
+
+// Ageing of the cell, drawn per device (uniform in each range).
+message StateOfHealth {
+    // remaining share of the design capacity, (0, 1]
+    optional Range capacity = 1;
+    // internal resistance relative to a new cell, >= 1 for aged cells
+    optional Range resistance_factor = 2;
+}
+
+// ns3::WifiRadioEnergyModel currents (A).
+message WifiCurrents {
+    optional double idle_a = 1;
+    optional double cca_busy_a = 2;
+    optional double rx_a = 3;
+    optional double tx_a = 4;
+    optional double switching_a = 5;
+    optional double sleep_a = 6;
+}
+
+// Screen / background use: alternating on and off sessions with exponentially
+// distributed lengths, drawn from the battery through a SimpleDeviceEnergyModel.
+message Usage {
+    optional double mean_on_s = 1;
+    optional double mean_off_s = 2;
+    optional double on_current_a = 3;
+    optional double off_current_a = 4;
+}
+
+// Recharging: once the state of charge drops below go_home_soc the owner walks
+// home in a straight line at walk_speed_mps, stays there (not moving, radio
+// and app still on) charging until stop_soc, then moves normally again.
+// Thresholds are drawn per device (uniform in each range).
+message Charging {
+    optional Range go_home_soc = 1;
+    optional Range stop_soc = 2;
+    optional double walk_speed_mps = 3;
+    // constant current into the battery (A) ...
+    optional double charge_current_a = 4;
+    // ... until this state of charge, then tapering linearly to 10% of it at
+    // 100% (constant voltage phase). Default 1 = no taper.
+    optional double taper_start_soc = 5;
+    // how often the state of charge is checked while not charging (s), default 10
+    optional double check_interval_s = 6;
+}
+
+message DeviceProfile {
+    optional string name = 1;
+    // share of the fleet, relative to the other profiles' weights
+    optional double weight = 2;
+    optional Battery battery = 3;
+    optional StateOfHealth state_of_health = 4;
+    optional WifiCurrents wifi = 5;
+    optional Usage usage = 6;
+    // leave out for devices that are never charged during the run
+    optional Charging charging = 7;
+}
+
+// State of charge at the start: with probability fraction_high uniform in
+// `high`, otherwise uniform in `low` (fractions of the aged capacity).
+message InitialCharge {
+    optional double fraction_high = 1;
+    optional Range high = 2;
+    optional Range low = 3;
+}
+
+message DeviceProfiles {
+    repeated DeviceProfile profile = 1;
+    optional InitialCharge initial_charge = 2;
+}

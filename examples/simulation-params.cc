@@ -78,6 +78,14 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   // Directional body shadowing for the realistic radio, 0 = off.
   double optBodyLoss = 0.0;
 
+  // Energy model; "battery" is the original Li-ion cell on every node.
+  std::string optEnergyModel = "battery";
+#ifdef RHPMAN_DEFAULT_DEVICE_PROFILES
+  std::string optDeviceProfiles = RHPMAN_DEFAULT_DEVICE_PROFILES;
+#else
+  std::string optDeviceProfiles = "";
+#endif
+
   // Mobility model; "community" is the partitioned RHPMAN paper setup.
   std::string optMobilityModel = "community";
   std::string optMobilityTrace = "";
@@ -285,6 +293,15 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
       "Maximum loss in dB that the carrier's body adds at each end of a link when it is between "
       "the phone (in a pocket) and the other node; 0 disables it. Only for radioModel=realistic",
       optBodyLoss);
+  cmd.AddValue(
+      "energyModel",
+      "Energy model; 'battery' (Li-ion cell on every node), 'none' (no energy model, the energy "
+      "level is always 1) or 'phone' (smartphone fleet from deviceProfiles)",
+      optEnergyModel);
+  cmd.AddValue(
+      "deviceProfiles",
+      "Device profile file (protobuf text format) used by energyModel=phone",
+      optDeviceProfiles);
   // cmd.AddValue("animationXml", "Output file path for NetAnim trace file",
   // animationTraceFilePath);
   cmd.Parse(argc, argv);
@@ -374,6 +391,18 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
     return std::pair<SimulationParameters, bool>(result, false);
   }
 
+  if (optEnergyModel != "battery" && optEnergyModel != "none" && optEnergyModel != "phone") {
+    std::cerr << "Unrecognized energy model '" + optEnergyModel + "'." << std::endl;
+    return std::pair<SimulationParameters, bool>(result, false);
+  }
+  if (optEnergyModel == "phone") {
+    std::string error;
+    if (!LoadDeviceProfiles(optDeviceProfiles, result.deviceProfileConfig, error)) {
+      std::cerr << "Invalid device profiles: " << error << std::endl;
+      return std::pair<SimulationParameters, bool>(result, false);
+    }
+  }
+
   if (optMobilityModel != "community" && optMobilityModel != "trace" &&
       optMobilityModel != "gauss-markov" && optMobilityModel != "steady-state-rwp") {
     std::cerr << "Unrecognized mobility model '" + optMobilityModel + "'." << std::endl;
@@ -444,6 +473,8 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   result.mobilityModel = optMobilityModel;
   result.mobilityTrace = optMobilityTrace;
   result.bodyLoss = optBodyLoss;
+  result.energyModel = optEnergyModel;
+  result.deviceProfiles = optDeviceProfiles;
   // 3GPP TR 38.901 models need a real antenna height (UT 1.5 m); the paper
   // radios keep every node at z = 0 so their results are unchanged.
   result.nodeHeight = optRadioModel == "realistic" ? 1.5 : 0.0;

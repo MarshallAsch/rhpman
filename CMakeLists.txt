@@ -21,10 +21,15 @@ endif()
 
 # Generate messages.pb.{h,cc} into <build>/model/proto so that the existing
 # `#include "proto/messages.pb.h"` in the model sources resolves.
-set(rhpman_proto_src ${CMAKE_CURRENT_SOURCE_DIR}/model/proto/messages.proto)
+# device-profiles.proto is the schema of the --deviceProfiles config file
+# (protobuf text format).
+set(rhpman_proto_src ${CMAKE_CURRENT_SOURCE_DIR}/model/proto/messages.proto
+                     ${CMAKE_CURRENT_SOURCE_DIR}/model/proto/device-profiles.proto)
 set(rhpman_proto_out ${CMAKE_CURRENT_BINARY_DIR}/model)
-set(rhpman_proto_cc ${rhpman_proto_out}/proto/messages.pb.cc)
-set(rhpman_proto_h ${rhpman_proto_out}/proto/messages.pb.h)
+set(rhpman_proto_cc ${rhpman_proto_out}/proto/messages.pb.cc
+                    ${rhpman_proto_out}/proto/device-profiles.pb.cc)
+set(rhpman_proto_h ${rhpman_proto_out}/proto/messages.pb.h
+                   ${rhpman_proto_out}/proto/device-profiles.pb.h)
 
 add_custom_command(
   OUTPUT ${rhpman_proto_cc} ${rhpman_proto_h}
@@ -34,6 +39,11 @@ add_custom_command(
   DEPENDS ${rhpman_proto_src}
   COMMENT "Generating rhpman protobuf sources"
   VERBATIM
+)
+
+# Default --deviceProfiles file, absolute so runs from any directory (sem) find it.
+add_compile_definitions(
+  RHPMAN_DEFAULT_DEVICE_PROFILES="${CMAKE_CURRENT_SOURCE_DIR}/examples/config/device-profiles.textproto"
 )
 
 # Generated code is not ours to fix; keep its warnings from failing the build.
@@ -54,8 +64,10 @@ build_lib(
     model/logging.cc
     model/dataAccess.cc
     model/body-shadowing-loss-model.cc
+    model/device-profiles.cc
     model/home-charging-mobility-model.cc
     helper/rhpman-helper.cc
+    helper/phone-energy-helper.cc
     helper/data-access-helper.cc
     ${rhpman_proto_cc}
   HEADER_FILES
@@ -66,8 +78,10 @@ build_lib(
     model/table.h
     model/dataAccess.h
     model/body-shadowing-loss-model.h
+    model/device-profiles.h
     model/home-charging-mobility-model.h
     helper/rhpman-helper.h
+    helper/phone-energy-helper.h
     helper/data-access-helper.h
   LIBRARIES_TO_LINK
     ${libcore}

@@ -229,13 +229,16 @@ void RhpmanApp::StartApplication() {
   m_state = State::NOT_STARTED;
 
   Setup();
-  // set powerloss callbacks
-  Ptr<WifiRadioEnergyModel> model =
-      energySource->FindDeviceEnergyModels("ns3::WifiRadioEnergyModel")
-          .Get(0)
-          ->GetObject<WifiRadioEnergyModel>();
-  model->SetEnergyDepletionCallback(MakeCallback(&RhpmanApp::PowerLossHandler, this));
-  model->SetEnergyRechargedCallback(MakeCallback(&RhpmanApp::PowerRechargedHandler, this));
+  // set powerloss callbacks (a node without an energy source, --energyModel=none, never runs out)
+  if (energySource != nullptr) {
+    energy::DeviceEnergyModelContainer models =
+        energySource->FindDeviceEnergyModels("ns3::WifiRadioEnergyModel");
+    if (models.GetN() > 0) {
+      Ptr<WifiRadioEnergyModel> model = models.Get(0)->GetObject<WifiRadioEnergyModel>();
+      model->SetEnergyDepletionCallback(MakeCallback(&RhpmanApp::PowerLossHandler, this));
+      model->SetEnergyRechargedCallback(MakeCallback(&RhpmanApp::PowerRechargedHandler, this));
+    }
+  }
 
   if (m_socket_recv == nullptr) {
     m_socket_recv = SetupSocket(APPLICATION_PORT, 0);
@@ -1190,7 +1193,8 @@ void RhpmanApp::SendStorage(uint32_t nodeID, StorageType type, bool stepUp) {
 }
 
 void RhpmanApp::Setup() {
-  energySource = GetNode()->GetObject<energy::EnergySourceContainer>()->Get(0);
+  Ptr<energy::EnergySourceContainer> sources = GetNode()->GetObject<energy::EnergySourceContainer>();
+  energySource = sources != nullptr && sources->GetN() > 0 ? sources->Get(0) : nullptr;
   m_address = GetID();
 }
 // ================================================
@@ -1200,6 +1204,8 @@ void RhpmanApp::Setup() {
 double RhpmanApp::GetWeightedStorageSpace() const { return m_ws * m_storage.PercentFree(); }
 
 double RhpmanApp::GetEnergyLevel() const {
+  // no energy model installed (--energyModel=none): always fully charged
+  if (energySource == nullptr) return 1.0;
   // EnergySource::GetEnergyFraction() is documented as [0, 1], but
   // GenericBatteryModel (which replaced LiIonEnergySource in ns-3.46) returns
   // its state of charge as a percentage, so normalise it back to [0, 1].

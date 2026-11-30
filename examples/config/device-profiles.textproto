@@ -1,0 +1,89 @@
+# Smartphone fleet for --energyModel=phone (protobuf text format, schema in
+# model/proto/device-profiles.proto). See README "Energy models" for sources.
+#
+# Battery: no phone cell ships with ns-3, so every profile uses the shape of
+# the Panasonic CGR18650DA Li-ion preset scaled to a phone's design capacity
+# (capacities and typical current scale with it, internal resistance
+# inversely).
+#
+# State of health: Li-ion phone cells keep ~80% of their design capacity after
+# ~500 full cycles (Apple, "iPhone battery and performance"); a 1 year old
+# phone (~300-400 cycles) is at ~88-92%. Internal resistance grows as the cell
+# fades (assumed +10-25% at 1 year, +30-60% at 2-3 years).
+#
+# Wi-Fi currents (A, from the battery): TI WL18xxMOD (WL1837MOD) datasheet,
+# 2.4 GHz SISO20: RX ~58 mA (search) / 69 mA (MCS7), TX ~238 mA (MCS7, max
+# power), connected idle with power save (DTIM) ~0.75 mA. idle_a models a
+# radio in power save mode: ns-3 still lets an IDLE radio receive, so this is
+# the optimistic (power save) cost of listening.
+#
+# Usage: screen on ~1 min sessions, ~15% of the time on (~3.5 h/day), ~250 mA
+# with the screen on, ~12 mA standby (cellular + background) with it off.
+#
+# Charging: walk home at 1.4 m/s (typical pedestrian speed) once below
+# ~20%, charge at 3 A (~12 W into the cell, a 15-20 W USB-PD charger; phones
+# reach ~50% in ~30 min) tapering above 80% until 80-100%.
+
+profile {
+  name: "typical-1yr"
+  weight: 0.7
+  battery { preset: "PANASONIC_CGR18650DA_LION" design_capacity_ah: 4.5 }
+  state_of_health {
+    capacity { min: 0.88 max: 0.92 }
+    resistance_factor { min: 1.10 max: 1.25 }
+  }
+  wifi { idle_a: 0.00075 cca_busy_a: 0.058 rx_a: 0.069 tx_a: 0.238 sleep_a: 0.00016 }
+  usage { mean_on_s: 60 mean_off_s: 340 on_current_a: 0.25 off_current_a: 0.012 }
+  charging {
+    go_home_soc { min: 0.15 max: 0.25 }
+    stop_soc { min: 0.8 max: 1.0 }
+    walk_speed_mps: 1.4
+    charge_current_a: 3.0
+    taper_start_soc: 0.8
+  }
+}
+
+profile {
+  name: "new"
+  weight: 0.15
+  battery { preset: "PANASONIC_CGR18650DA_LION" design_capacity_ah: 4.5 }
+  state_of_health {
+    capacity { min: 0.97 max: 1.0 }
+    resistance_factor { min: 1.0 max: 1.05 }
+  }
+  wifi { idle_a: 0.00075 cca_busy_a: 0.058 rx_a: 0.069 tx_a: 0.238 sleep_a: 0.00016 }
+  usage { mean_on_s: 60 mean_off_s: 340 on_current_a: 0.25 off_current_a: 0.012 }
+  charging {
+    go_home_soc { min: 0.15 max: 0.25 }
+    stop_soc { min: 0.8 max: 1.0 }
+    walk_speed_mps: 1.4
+    charge_current_a: 3.0
+    taper_start_soc: 0.8
+  }
+}
+
+profile {
+  name: "old-2-3yr"
+  weight: 0.15
+  battery { preset: "PANASONIC_CGR18650DA_LION" design_capacity_ah: 4.0 }
+  state_of_health {
+    capacity { min: 0.78 max: 0.85 }
+    resistance_factor { min: 1.3 max: 1.6 }
+  }
+  wifi { idle_a: 0.00075 cca_busy_a: 0.058 rx_a: 0.069 tx_a: 0.238 sleep_a: 0.00016 }
+  usage { mean_on_s: 60 mean_off_s: 340 on_current_a: 0.25 off_current_a: 0.012 }
+  charging {
+    go_home_soc { min: 0.15 max: 0.25 }
+    stop_soc { min: 0.8 max: 1.0 }
+    walk_speed_mps: 1.4
+    charge_current_a: 2.0
+    taper_start_soc: 0.8
+  }
+}
+
+# 85% of the phones start at 80-100%, the rest at 40-80% (never below 40%).
+initial_charge {
+  fraction_high: 0.85
+  high { min: 0.8 max: 1.0 }
+  low { min: 0.4 max: 0.8 }
+}

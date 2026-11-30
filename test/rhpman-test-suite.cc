@@ -330,7 +330,14 @@ RhpmanTestSuite::RhpmanTestSuite() : TestSuite("rhpman", Type::UNIT) {
   AddTestCase(new BodyLossLink, TestCase::Duration::QUICK);
   AddTestCase(new BodyLossStationaryKeepsHeading, TestCase::Duration::QUICK);
   AddTestCase(new BodyLossParamValidation, TestCase::Duration::QUICK);
+  AddTestCase(new DeviceProfilesShippedFile, TestCase::Duration::QUICK);
+  AddTestCase(new DeviceProfilesRejectBadValues, TestCase::Duration::QUICK);
+  AddTestCase(new InitialChargeDistribution, TestCase::Duration::QUICK);
+  AddTestCase(new StateOfHealthScalesCapacity, TestCase::Duration::QUICK);
+  AddTestCase(new EnergyModelParamValidation, TestCase::Duration::QUICK);
+  AddTestCase(new NoEnergyModelReportsFull, TestCase::Duration::QUICK);
   AddTestCase(new HomeMobilityGoHomeAndResume, TestCase::Duration::QUICK);
+  AddTestCase(new PhoneChargesAtHome, TestCase::Duration::QUICK);
 }
 
 // Do not forget to allocate an instance of this TestSuite

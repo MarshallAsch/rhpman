@@ -159,6 +159,58 @@ Partitions and travellers only exist for `community`; the other models ignore
 Nothing else in the module depends on partitions (data owners are picked at
 random from all nodes).
 
+### Energy models
+
+`--energyModel` selects the node batteries.
+
+| `--energyModel` | Description |
+| --- | --- |
+| `battery` (default) | Every node has a full Panasonic CGR18650DA Li-ion cell (`GenericBatteryModel`) with the ns-3 default `WifiRadioEnergyModel` currents. |
+| `none` | No energy source or device models; the energy level is always 1, so nodes never step down for a low battery. |
+| `phone` | A smartphone fleet read from `--deviceProfiles=<file>` (default `examples/config/device-profiles.textproto`). |
+
+The device profile file is protobuf text format; the schema with every field
+is `model/proto/device-profiles.proto` and a bad file stops the run with the
+offending field named. It lists weighted profiles (share of the fleet), each
+with a battery (a `GenericBatteryModel` preset, optionally rescaled with
+`design_capacity_ah`, or explicit parameters), its state of health (capacity
+and internal resistance factor ranges, drawn per device), Wi-Fi radio
+currents, optional screen/background use (exponential on/off sessions through
+a `SimpleDeviceEnergyModel`) and optional charging, plus the initial charge
+distribution. The initial state of charge is set with
+`GenericBatteryModel::SetDrainedCapacity` (it has no initial charge
+attribute), so no energy is drained in simulated time and no callback fires.
+
+Charging: a phone whose state of charge drops below its `go_home_soc` walks
+home in a straight line (`walk_speed_mps`), charges there without moving
+(radio and RHPMAN keep running) at `charge_current_a` (tapering above
+`taper_start_soc`) until its `stop_soc`, then moves on from home with its
+normal mobility model. Home is the node's initial position (inside its
+partition for `community`). The mobility model is wrapped in a
+`HomeChargingMobilityModel` that the node, the PHY and the loss models see.
+With `--mobilityModel=trace` the trace dictates every position, so charging is
+disabled (warning at startup). The low battery step down is unchanged: a
+replica holder that goes home only steps down through `--lowPowerThreshold`.
+With `phone` the stats also print `TotalChargeTrips` and
+`TotalChargingTime` (seconds of completed charging sessions).
+
+The shipped profiles (sources in the file):
+
+| Profile | Share | Design capacity | State of health | Internal resistance |
+| --- | --- | --- | --- | --- |
+| `typical-1yr` | 70% | 4.5 Ah | 88-92% | x1.10-1.25 |
+| `new` | 15% | 4.5 Ah | 97-100% | x1.00-1.05 |
+| `old-2-3yr` | 15% | 4.0 Ah | 78-85% | x1.3-1.6 |
+
+All use the Panasonic CGR18650DA discharge curve scaled to the design
+capacity (no phone cell ships with ns-3). SoH: Li-ion phone cells keep ~80% of
+their design capacity after ~500 full cycles (Apple, "iPhone battery and
+performance"), so ~88-92% after a year. Wi-Fi currents are the TI WL1837MOD
+datasheet values (RX 58-69 mA, TX 238 mA, power save idle 0.75 mA). Screen:
+1 min sessions, on ~15% of the time at 250 mA, 12 mA standby. Charging: home
+below 15-25%, 1.4 m/s, 3 A (2 A for the old profile) tapering above 80%, stop
+at 80-100%. Initial charge: 85% of phones at 80-100%, the rest at 40-80%.
+
 ### Human mobility traces with BonnMotion
 
 [BonnMotion](https://sys.cs.uos.de/bonnmotion/) can generate SLAW and SMOOTH

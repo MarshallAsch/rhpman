@@ -62,6 +62,8 @@
 // #include "logging.h"
 #include "ns3/body-shadowing-loss-model.h"
 #include "ns3/data-access-helper.h"
+#include "ns3/home-charging-mobility-model.h"
+#include "ns3/phone-energy-helper.h"
 #include "ns3/rhpman-helper.h"
 #include "ns3/rhpman-stats.h"
 
@@ -74,6 +76,38 @@ using namespace ns3;
 using namespace rhpman;
 
 NS_LOG_COMPONENT_DEFINE("RhpmanExample");
+
+/// \brief Installs a mobility model of the given type on every node.
+///     With wrapHome (--energyModel=phone) the model is wrapped in a
+///     HomeChargingMobilityModel so the node can be sent home to charge; the
+///     wrapper is what the node (and so the PHY) sees, the helper only sets the
+///     initial position through it. Otherwise this is exactly
+///     helper.SetMobilityModel + helper.Install.
+template <typename... Ts>
+void installMobility(
+    MobilityHelper& helper,
+    NodeContainer nodes,
+    bool wrapHome,
+    const std::string& type,
+    Ts&&... args) {
+  if (wrapHome) {
+    ObjectFactory factory(type);
+    factory.Set(args...);
+    for (auto it = nodes.Begin(); it != nodes.End(); ++it) {
+      Ptr<HomeChargingMobilityModel> wrapper = CreateObject<HomeChargingMobilityModel>();
+      wrapper->SetInner(factory.Create<MobilityModel>());
+      (*it)->AggregateObject(wrapper);
+    }
+  } else {
+    helper.SetMobilityModel(type, std::forward<Ts>(args)...);
+  }
+  helper.Install(nodes);
+}
+
+/// \brief Whether node mobility is wrapped so nodes can go home to charge.
+bool wrapHome(const SimulationParameters& params) {
+  return params.energyModel == "phone" && params.mobilityModel != "trace";
+}
 
 /// \brief Creates and configures the traveller nodes according to simulation parameters.
 ///
@@ -88,7 +122,10 @@ void setupTravellerNodes(const SimulationParameters& params, NodeContainer& node
 
   travellerMobilityHelper.SetPositionAllocator(
       params.area.getRandomRectanglePositionAllocator(params.nodeHeight));
-  travellerMobilityHelper.SetMobilityModel(
+  installMobility(
+      travellerMobilityHelper,
+      travellers,
+      wrapHome(params),
       "ns3::RandomWalk2dMobilityModel",
       "Bounds",
       RectangleValue(params.area.asRectangle()),
@@ -100,8 +137,6 @@ void setupTravellerNodes(const SimulationParameters& params, NodeContainer& node
       TimeValue(params.travellerDirectionChangePeriod),
       "Mode",
       EnumValue(params.travellerWalkMode));
-
-  travellerMobilityHelper.Install(travellers);
   nodes.Add(travellers);
 }
 
@@ -127,7 +162,10 @@ void setupPbNodes(const SimulationParameters& params, NodeContainer& nodes) {
 
     mobilityHelper.SetPositionAllocator(
         partition.getRandomRectanglePositionAllocator(params.nodeHeight));
-    mobilityHelper.SetMobilityModel(
+    installMobility(
+        mobilityHelper,
+        nodeContainer,
+        wrapHome(params),
         "ns3::RandomWalk2dMobilityModel",
         "Bounds",
         RectangleValue(partition.asRectangle()),
@@ -139,7 +177,6 @@ void setupPbNodes(const SimulationParameters& params, NodeContainer& nodes) {
         TimeValue(params.pbnVelocityChangePeriod),
         "Mode",
         EnumValue(ns3::RandomWalk2dMobilityModel::Mode::MODE_TIME));
-    mobilityHelper.Install(nodeContainer);
 
     nodes.Add(nodeContainer);
   }
@@ -177,7 +214,10 @@ void setupWholeAreaNodes(const SimulationParameters& params, NodeContainer& node
     // Mean speed per node ~ U(pbnVelocityMin, pbnVelocityMax) (1-10 m/s by default),
     // updated every second with memory alpha = 0.85. The pitch is fixed at 0
     // so the nodes stay at the antenna height.
-    mobilityHelper.SetMobilityModel(
+    installMobility(
+        mobilityHelper,
+        created,
+        wrapHome(params),
         "ns3::GaussMarkovMobilityModel",
         "Bounds",
         BoxValue(
@@ -203,12 +243,14 @@ void setupWholeAreaNodes(const SimulationParameters& params, NodeContainer& node
         StringValue("ns3::NormalRandomVariable[Mean=0.0|Variance=0.2|Bound=0.4]"),
         "NormalPitch",
         StringValue("ns3::NormalRandomVariable[Mean=0.0|Variance=0.0|Bound=0.0]"));
-    mobilityHelper.Install(created);
   } else if (params.mobilityModel == "steady-state-rwp") {
     NS_LOG_UNCOND("Setting up steady-state random waypoint node mobility models...");
     // The model draws its own (steady-state) initial positions and speeds.
     MobilityHelper mobilityHelper;
-    mobilityHelper.SetMobilityModel(
+    installMobility(
+        mobilityHelper,
+        created,
+        wrapHome(params),
         "ns3::SteadyStateRandomWaypointMobilityModel",
         "MinSpeed",
         DoubleValue(params.pbnVelocity->GetMin()),
@@ -228,7 +270,6 @@ void setupWholeAreaNodes(const SimulationParameters& params, NodeContainer& node
         DoubleValue(params.area.maxY()),
         "Z",
         DoubleValue(z));
-    mobilityHelper.Install(created);
   } else {
     NS_FATAL_ERROR("Unknown mobility model " << params.mobilityModel);
   }
@@ -383,16 +424,48 @@ int main(int argc, char* argv[]) {
   /** Energy Model **/
   /***************************************************************************/
   /* energy source */
-  NS_LOG_UNCOND("Assigning energy model...");
+  if (params.energyModel == "battery") {
+    NS_LOG_UNCOND("Assigning energy model...");
 
-  // Li-ion battery (GenericBatteryModel, Panasonic CGR18650DA preset)
-  energy::EnergySourceContainer sources = InstallLiIonEnergySource(allAdHocNodes);
-  /* device energy model */
-  WifiRadioEnergyModelHelper radioEnergyHelper;
-  // configure radio energy model
-  // install device model
-  energy::DeviceEnergyModelContainer deviceModels =
-      radioEnergyHelper.Install(adhocDevices, sources);
+    // Li-ion battery (GenericBatteryModel, Panasonic CGR18650DA preset)
+    energy::EnergySourceContainer sources = InstallLiIonEnergySource(allAdHocNodes);
+    /* device energy model */
+    WifiRadioEnergyModelHelper radioEnergyHelper;
+    // configure radio energy model
+    // install device model
+    energy::DeviceEnergyModelContainer deviceModels =
+        radioEnergyHelper.Install(adhocDevices, sources);
+  } else if (params.energyModel == "phone") {
+    NS_LOG_UNCOND("Assigning phone energy models from " << params.deviceProfiles << "...");
+    PhoneEnergyHelper phones(params.deviceProfileConfig);
+    phones.Install(allAdHocNodes, adhocDevices);
+    Stats::EnableChargingStats(true);
+
+    const auto& profiles = params.deviceProfileConfig.profiles;
+    std::vector<uint32_t> perProfile(profiles.size(), 0);
+    double minCharge = 1, maxCharge = 0, sumCharge = 0;
+    bool anyCharging = false;
+    for (const auto& device : phones.GetDevices()) {
+      perProfile[device.profile]++;
+      minCharge = std::min(minCharge, device.initialCharge);
+      maxCharge = std::max(maxCharge, device.initialCharge);
+      sumCharge += device.initialCharge;
+      anyCharging = anyCharging || device.charger != nullptr;
+    }
+    for (size_t i = 0; i < profiles.size(); i++) {
+      NS_LOG_UNCOND("  profile " << profiles[i].name << ": " << perProfile[i] << " devices");
+    }
+    NS_LOG_UNCOND(
+        "  initial charge min " << minCharge << " mean " << sumCharge / phones.GetDevices().size()
+                                << " max " << maxCharge);
+    if (anyCharging && params.mobilityModel == "trace") {
+      // a trace dictates every position, a node cannot leave it to walk home
+      std::cerr << "warning: mobilityModel=trace cannot send nodes home, charging is disabled"
+                << std::endl;
+    }
+  } else {
+    NS_LOG_UNCOND("No energy model, every node always has full energy.");
+  }
   /***************************************************************************/
 
   NS_LOG_UNCOND("Setting up Internet stacks...");

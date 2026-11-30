@@ -34,6 +34,11 @@ static uint64_t stepDowns;
 static uint64_t powerLoss;
 static uint64_t recharged;
 
+// only printed when enabled (--energyModel=phone) so other runs keep their output
+static bool chargingStatsEnabled = false;
+static uint64_t chargeTrips;
+static double chargingTime;
+
 static uint64_t totalSent;
 static uint64_t totalExpectedRecipients;
 static uint64_t totalReceived;
@@ -101,6 +106,9 @@ void Stats::Reset() {
   powerLoss = 0;
   recharged = 0;
 
+  chargeTrips = 0;
+  chargingTime = 0;
+
   totalSent = 0;
   totalExpectedRecipients = 0;
   totalReceived = 0;
@@ -135,6 +143,10 @@ void Stats::Print(std::string prefix) {
 
   std::cout << prefix << "TotalPowerloss\t" << unsigned(powerLoss) << "\n";
   std::cout << prefix << "TotalPowerRecharge\t" << unsigned(recharged) << "\n";
+  if (chargingStatsEnabled) {
+    std::cout << prefix << "TotalChargeTrips\t" << unsigned(chargeTrips) << "\n";
+    std::cout << prefix << "TotalChargingTime\t" << chargingTime << "\n";
+  }
 
   std::cout << prefix << "MinQueryDelay\t" << min_query_delay << "\n";
   std::cout << prefix << "MaxQueryDelay\t" << max_query_delay << "\n";
@@ -207,6 +219,12 @@ void Stats::incStepDown() { stepDowns++; }
 void Stats::incPowerloss() { powerLoss++; }
 
 void Stats::incPowerRecharge() { recharged++; }
+
+void Stats::EnableChargingStats(bool enable) { chargingStatsEnabled = enable; }
+void Stats::incChargeTrip() { chargeTrips++; }
+void Stats::addChargingTime(double seconds) { chargingTime += seconds; }
+uint64_t Stats::getChargeTrips() const { return chargeTrips; }
+double Stats::getChargingTime() const { return chargingTime; }
 
 void Stats::queryDelay(double time) {
   if (num_query_responses == 0 || time < min_query_delay) {

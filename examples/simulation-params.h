@@ -26,6 +26,8 @@
 #include "ns3/random-variable-stream.h"
 #include "ns3/random-walk-2d-mobility-model.h"
 
+#include "ns3/device-profiles.h"
+
 #include "../model/nsutil.h"
 #include "../model/util.h"
 #include "simulation-area.h"
@@ -133,6 +135,14 @@ class SimulationParameters {
   /// Maximum body shadowing loss (dB) of one end of a link for the realistic
   /// radio, 0 disables the BodyShadowingLossModel.
   double bodyLoss;
+  /// "battery" (Li-ion cell on every node, the default), "none" (no energy
+  /// model, energy level always 1) or "phone" (smartphone fleet from
+  /// deviceProfiles).
+  std::string energyModel;
+  /// Path to the device profile file used by the phone energy model.
+  std::string deviceProfiles;
+  /// The parsed device profiles (only for energyModel "phone").
+  DeviceProfilesConfig deviceProfileConfig;
   /// The path on disk to output the NetAnim trace XML file for visualizing the
   /// results of the simulation.
   std::string netanimTraceFilePath;
