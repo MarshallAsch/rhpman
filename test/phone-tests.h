@@ -22,6 +22,8 @@ RHPMAN_TEST_CASE(BodyLossLink)
 RHPMAN_TEST_CASE(BodyLossStationaryKeepsHeading)
 /// --bodyLoss is validated and only allowed with the realistic radio
 RHPMAN_TEST_CASE(BodyLossParamValidation)
+/// the mobility wrapper walks home, stays there and resumes from home
+RHPMAN_TEST_CASE(HomeMobilityGoHomeAndResume)
 
 #undef RHPMAN_TEST_CASE
 

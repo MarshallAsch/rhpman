@@ -330,6 +330,7 @@ RhpmanTestSuite::RhpmanTestSuite() : TestSuite("rhpman", Type::UNIT) {
   AddTestCase(new BodyLossLink, TestCase::Duration::QUICK);
   AddTestCase(new BodyLossStationaryKeepsHeading, TestCase::Duration::QUICK);
   AddTestCase(new BodyLossParamValidation, TestCase::Duration::QUICK);
+  AddTestCase(new HomeMobilityGoHomeAndResume, TestCase::Duration::QUICK);
 }
 
 // Do not forget to allocate an instance of this TestSuite

@@ -20,6 +20,7 @@
 #include "ns3/yans-wifi-helper.h"
 
 #include "ns3/body-shadowing-loss-model.h"
+#include "ns3/home-charging-mobility-model.h"
 
 #include "../examples/simulation-params.h"
 
@@ -160,3 +161,62 @@ void BodyLossParamValidation::DoRun() {
       "negative loss rejected");
 }
 
+// ================================================
+//  charging
+// ================================================
+
+namespace {
+
+/// A random walk that always walks along +x at the given speed (deterministic),
+/// one of the models the wrapper is used with in the simulation.
+Ptr<MobilityModel> StraightWalk(double speed) {
+  Ptr<RandomWalk2dMobilityModel> walk = CreateObject<RandomWalk2dMobilityModel>();
+  walk->SetAttribute("Bounds", RectangleValue(Rectangle(-1e4, 1e4, -1e4, 1e4)));
+  walk->SetAttribute("Mode", EnumValue(RandomWalk2dMobilityModel::MODE_TIME));
+  walk->SetAttribute("Time", TimeValue(Seconds(1e5)));
+  walk->SetAttribute(
+      "Speed",
+      StringValue("ns3::ConstantRandomVariable[Constant=" + std::to_string(speed) + "]"));
+  walk->SetAttribute("Direction", StringValue("ns3::ConstantRandomVariable[Constant=0]"));
+  return walk;
+}
+
+}  // namespace
+
+HomeMobilityGoHomeAndResume::HomeMobilityGoHomeAndResume()
+    : TestCase("the home mobility wrapper walks home, waits and resumes from home") {}
+
+void HomeMobilityGoHomeAndResume::DoRun() {
+  Ptr<HomeChargingMobilityModel> m = CreateObject<HomeChargingMobilityModel>();
+  m->SetInner(StraightWalk(1));
+  m->SetPosition(Vector(0, 0, 1.5));
+  m->Initialize();
+  NS_TEST_EXPECT_MSG_EQ(m->GetHome(), Vector(0, 0, 1.5), "home is the initial position");
+
+  bool arrived = false;
+  std::vector<Vector> pos;
+  std::vector<Vector> vel;
+  auto sample = [&]() {
+    pos.push_back(m->GetPosition());
+    vel.push_back(m->GetVelocity());
+  };
+  Simulator::Schedule(Seconds(10), [&]() {
+    m->GoHome(2, Callback<void>([&]() { arrived = true; }));
+  });
+  for (double t : {12.0, 20.0, 25.0, 35.0}) Simulator::Schedule(Seconds(t), sample);
+  Simulator::Schedule(Seconds(30), [&]() { m->Resume(); });
+  Simulator::Stop(Seconds(40));
+  Simulator::Run();
+
+  NS_TEST_ASSERT_MSG_EQ(pos.size(), 4u, "samples");
+  NS_TEST_EXPECT_MSG_EQ_TOL(pos[0].x, 6, 1e-9, "walking home from x = 10 at 2 m/s");
+  NS_TEST_EXPECT_MSG_EQ_TOL(vel[0].x, -2, 1e-9, "towards home");
+  NS_TEST_EXPECT_MSG_EQ(arrived, true, "arrival callback");
+  NS_TEST_EXPECT_MSG_EQ(pos[1], Vector(0, 0, 1.5), "at home");
+  NS_TEST_EXPECT_MSG_EQ(vel[1], Vector(0, 0, 0), "standing still");
+  NS_TEST_EXPECT_MSG_EQ(pos[2], Vector(0, 0, 1.5), "still at home");
+  NS_TEST_EXPECT_MSG_EQ(vel[2], Vector(0, 0, 0), "still standing");
+  NS_TEST_EXPECT_MSG_EQ_TOL(pos[3].x, 5, 1e-9, "moves on from home, not from where it was");
+  NS_TEST_EXPECT_MSG_EQ_TOL(vel[3].x, 1, 1e-9, "inner model moves it again");
+  Simulator::Destroy();
+}

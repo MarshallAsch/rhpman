@@ -54,6 +54,7 @@ build_lib(
     model/logging.cc
     model/dataAccess.cc
     model/body-shadowing-loss-model.cc
+    model/home-charging-mobility-model.cc
     helper/rhpman-helper.cc
     helper/data-access-helper.cc
     ${rhpman_proto_cc}
@@ -65,6 +66,7 @@ build_lib(
     model/table.h
     model/dataAccess.h
     model/body-shadowing-loss-model.h
+    model/home-charging-mobility-model.h
     helper/rhpman-helper.h
     helper/data-access-helper.h
   LIBRARIES_TO_LINK
