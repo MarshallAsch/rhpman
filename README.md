@@ -129,6 +129,22 @@ and with shadowing ~91% of links work at 50 m, ~56% at 80 m, ~35% at 100 m and
 | `ns3` | Yans, 802.11b | LogDistance + cutoff | ~51 m |
 | `realistic` | Spectrum, 802.11n 2.4 GHz | 3GPP UMi street canyon + shadowing | ~84 m median |
 
+`--bodyLoss=<dB>` (realistic radio only, default 0 = off; any other radio
+model rejects a non-zero value) adds directional body shadowing for a phone
+carried in a pocket (`rhpman::BodyShadowingLossModel`, chained after the 3GPP
+loss). Each node gets a pocket direction relative to its body heading, drawn
+once from `45,-45,135,-135` degrees (front/back trouser pockets, the
+`PocketAngles` attribute); the heading follows the node's velocity and is kept
+while it stands still (random before it first moves). Each end of a link adds
+0 dB while the other node is on the phone's exposed half and rises as a raised
+cosine, `L/2 (1 - cos(pi (theta - 90)/90))`, to `L` = `--bodyLoss` when the
+body is directly in between; the link loss is the sum of both ends, so it is
+the same in both directions. At 2.4 GHz a body between a phone in a rear
+pocket and the receiver costs about 15 dB (Leith & Farrell, "Coronavirus
+contact tracing: evaluating the potential of using Bluetooth received signal
+strength for proximity detection", arXiv:2006.06822); user orientation studies
+report up to ~20 dB. 10-15 dB is a reasonable range.
+
 The `--mobilityModel` parameter selects how nodes move.
 
 | `--mobilityModel` | Description |

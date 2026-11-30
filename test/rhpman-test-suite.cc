@@ -9,6 +9,7 @@
 #include "algorithm-tests.h"
 #include "dataItem-tests.h"
 #include "params-tests.h"
+#include "phone-tests.h"
 #include "rhpman-tests.h"
 #include "stats-tests.h"
 #include "storage-tests.h"
@@ -323,6 +324,12 @@ RhpmanTestSuite::RhpmanTestSuite() : TestSuite("rhpman", Type::UNIT) {
   AddTestCase(new RadioModelParamValidation, TestCase::Duration::QUICK);
   AddTestCase(new MobilityModelParamValidation, TestCase::Duration::QUICK);
   AddTestCase(new MobilityTraceParamValidation, TestCase::Duration::QUICK);
+
+  // body shadowing, phone energy model and charging
+  AddTestCase(new BodyLossShape, TestCase::Duration::QUICK);
+  AddTestCase(new BodyLossLink, TestCase::Duration::QUICK);
+  AddTestCase(new BodyLossStationaryKeepsHeading, TestCase::Duration::QUICK);
+  AddTestCase(new BodyLossParamValidation, TestCase::Duration::QUICK);
 }
 
 // Do not forget to allocate an instance of this TestSuite

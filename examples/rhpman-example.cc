@@ -60,6 +60,7 @@
 #include "ns3/wifi-radio-energy-model-helper.h"
 
 // #include "logging.h"
+#include "ns3/body-shadowing-loss-model.h"
 #include "ns3/data-access-helper.h"
 #include "ns3/rhpman-helper.h"
 #include "ns3/rhpman-stats.h"
@@ -240,8 +241,9 @@ void setupWholeAreaNodes(const SimulationParameters& params, NodeContainer& node
 ///     propagation loss (LOS/NLOS + log-normal shadowing), no range cutoff.
 ///
 /// \param nodes The nodes to install the wifi devices on.
+/// \param bodyLoss Maximum body shadowing loss per link end (dB), 0 for none.
 /// \return The installed devices.
-NetDeviceContainer setupRealisticWifi(NodeContainer& nodes) {
+NetDeviceContainer setupRealisticWifi(NodeContainer& nodes, double bodyLoss) {
   const double frequency = 2.437e9;  // 2.4 GHz channel 6
 
   // LOS/NLOS state per link (TR 38.901 Table 7.4.2-1, UMi). Redrawn every
@@ -257,6 +259,17 @@ NetDeviceContainer setupRealisticWifi(NodeContainer& nodes) {
   loss->SetAttribute("Frequency", DoubleValue(frequency));
   loss->SetAttribute("ShadowingEnabled", BooleanValue(true));
   loss->SetAttribute("ChannelConditionModel", PointerValue(condition));
+
+  if (bodyLoss > 0) {
+    // phone in a pocket: the carrier's body shadows the far side (see
+    // BodyShadowingLossModel); orientations are drawn here in node order
+    Ptr<BodyShadowingLossModel> body = CreateObject<BodyShadowingLossModel>();
+    body->SetAttribute("MaxLoss", DoubleValue(bodyLoss));
+    for (auto it = nodes.Begin(); it != nodes.End(); ++it) {
+      body->DrawOrientation((*it)->GetObject<MobilityModel>());
+    }
+    loss->SetNext(body);
+  }
 
   Ptr<MultiModelSpectrumChannel> channel = CreateObject<MultiModelSpectrumChannel>();
   channel->AddPropagationLossModel(loss);
@@ -328,7 +341,7 @@ int main(int argc, char* argv[]) {
   NS_LOG_UNCOND("Setting up wireless devices for all nodes...");
   NetDeviceContainer adhocDevices;
   if (params.radioModel == "realistic") {
-    adhocDevices = setupRealisticWifi(allAdHocNodes);
+    adhocDevices = setupRealisticWifi(allAdHocNodes, params.bodyLoss);
   } else {
     YansWifiPhyHelper wifiPhy;
     wifiPhy.SetPcapDataLinkType(YansWifiPhyHelper::DLT_IEEE802_11_RADIO);

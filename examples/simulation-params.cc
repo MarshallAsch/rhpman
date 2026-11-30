@@ -75,6 +75,9 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   double optWifiRadius = 100.0_meters;
   std::string optRadioModel = "disk";
 
+  // Directional body shadowing for the realistic radio, 0 = off.
+  double optBodyLoss = 0.0;
+
   // Mobility model; "community" is the partitioned RHPMAN paper setup.
   std::string optMobilityModel = "community";
   std::string optMobilityTrace = "";
@@ -277,6 +280,11 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
       "mobilityTrace",
       "Path to an ns-2 format mobility trace (used when mobilityModel is 'trace')",
       optMobilityTrace);
+  cmd.AddValue(
+      "bodyLoss",
+      "Maximum loss in dB that the carrier's body adds at each end of a link when it is between "
+      "the phone (in a pocket) and the other node; 0 disables it. Only for radioModel=realistic",
+      optBodyLoss);
   // cmd.AddValue("animationXml", "Output file path for NetAnim trace file",
   // animationTraceFilePath);
   cmd.Parse(argc, argv);
@@ -356,6 +364,16 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
     return std::pair<SimulationParameters, bool>(result, false);
   }
 
+  if (!(optBodyLoss >= 0) || !std::isfinite(optBodyLoss)) {
+    std::cerr << "Body loss (" << optBodyLoss << " dB) must be >= 0" << std::endl;
+    return std::pair<SimulationParameters, bool>(result, false);
+  }
+  // the disk and ns3 radios are the paper's idealised channels, a body there makes no sense
+  if (optBodyLoss > 0 && optRadioModel != "realistic") {
+    std::cerr << "bodyLoss needs radioModel=realistic" << std::endl;
+    return std::pair<SimulationParameters, bool>(result, false);
+  }
+
   if (optMobilityModel != "community" && optMobilityModel != "trace" &&
       optMobilityModel != "gauss-markov" && optMobilityModel != "steady-state-rwp") {
     std::cerr << "Unrecognized mobility model '" + optMobilityModel + "'." << std::endl;
@@ -425,6 +443,7 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   result.radioModel = optRadioModel;
   result.mobilityModel = optMobilityModel;
   result.mobilityTrace = optMobilityTrace;
+  result.bodyLoss = optBodyLoss;
   // 3GPP TR 38.901 models need a real antenna height (UT 1.5 m); the paper
   // radios keep every node at z = 0 so their results are unchanged.
   result.nodeHeight = optRadioModel == "realistic" ? 1.5 : 0.0;

@@ -130,6 +130,9 @@ class SimulationParameters {
   /// Antenna height (z coordinate) of every node in meters. 0 for the "disk"
   /// and "ns3" radios (unchanged paper setup), 1.5 m (handset) for "realistic".
   double nodeHeight;
+  /// Maximum body shadowing loss (dB) of one end of a link for the realistic
+  /// radio, 0 disables the BodyShadowingLossModel.
+  double bodyLoss;
   /// The path on disk to output the NetAnim trace XML file for visualizing the
   /// results of the simulation.
   std::string netanimTraceFilePath;
