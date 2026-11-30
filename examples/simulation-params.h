@@ -19,6 +19,7 @@
 #define __RHPMAN_SIMULATION_PARAMS_H
 
 #include <inttypes.h>
+#include <string>
 #include <utility>
 
 #include "ns3/nstime.h"
@@ -116,8 +117,19 @@ class SimulationParameters {
   /// The radius of connectivity for each node.
   double wifiRadius;
   /// The radio propagation model: "disk" (ideal range-only disk of
-  /// wifiRadius) or "ns3" (ns-3 default LogDistance loss plus the range cutoff).
+  /// wifiRadius), "ns3" (ns-3 default LogDistance loss plus the range cutoff)
+  /// or "realistic" (802.11n 2.4 GHz SpectrumWifiPhy with 3GPP UMi street
+  /// canyon loss and shadowing, no range cutoff).
   std::string radioModel;
+  /// The mobility model: "community" (partition-bound random walk plus
+  /// travellers, the RHPMAN paper setup), "trace" (ns-2 trace file),
+  /// "gauss-markov" or "steady-state-rwp" (both over the whole area).
+  std::string mobilityModel;
+  /// Path to the ns-2 mobility trace used when mobilityModel is "trace".
+  std::string mobilityTrace;
+  /// Antenna height (z coordinate) of every node in meters. 0 for the "disk"
+  /// and "ns3" radios (unchanged paper setup), 1.5 m (handset) for "realistic".
+  double nodeHeight;
   /// The path on disk to output the NetAnim trace XML file for visualizing the
   /// results of the simulation.
   std::string netanimTraceFilePath;
@@ -135,6 +147,15 @@ class SimulationParameters {
   ///
   static std::pair<SimulationParameters, bool> parse(int argc, char* argv[]);
 };
+
+/// \brief Checks that an ns-2 mobility trace sets an initial X_ and Y_
+///     position for every node id in [0, totalNodes).
+///
+/// \param path Path to the ns-2 trace file.
+/// \param totalNodes The number of nodes that must be present in the trace.
+/// \param error Set to a description of the problem when false is returned.
+/// \return true if the file could be read and contains all the nodes.
+bool validateNs2Trace(const std::string& path, uint32_t totalNodes, std::string& error);
 
 }  // namespace rhpman
 

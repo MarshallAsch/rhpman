@@ -8,6 +8,7 @@
 
 #include "algorithm-tests.h"
 #include "dataItem-tests.h"
+#include "params-tests.h"
 #include "rhpman-tests.h"
 #include "stats-tests.h"
 #include "storage-tests.h"
@@ -317,6 +318,11 @@ RhpmanTestSuite::RhpmanTestSuite() : TestSuite("rhpman", Type::UNIT) {
   AddTestCase(new IsolatedNodeNotFittest, TestCase::Duration::QUICK);
   AddTestCase(new LowBatteryNotElected, TestCase::Duration::QUICK);
   AddTestCase(new LowBatteryRefusesHandover, TestCase::Duration::QUICK);
+
+  // simulation parameter validation
+  AddTestCase(new RadioModelParamValidation, TestCase::Duration::QUICK);
+  AddTestCase(new MobilityModelParamValidation, TestCase::Duration::QUICK);
+  AddTestCase(new MobilityTraceParamValidation, TestCase::Duration::QUICK);
 }
 
 // Do not forget to allocate an instance of this TestSuite

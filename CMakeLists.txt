@@ -74,6 +74,7 @@ build_lib(
     ${libmobility}
     ${libenergy}
     ${libwifi}
+    ${libpropagation}
     ${libapplications}
     ${RHPMAN_PROTOBUF_LIB}
   TEST_SOURCES
@@ -84,6 +85,9 @@ build_lib(
     test/table-tests.cc
     test/rhpman-tests.cc
     test/algorithm-tests.cc
+    test/params-tests.cc
+    examples/simulation-params.cc
+    examples/simulation-area.cc
 )
 
 target_include_directories(

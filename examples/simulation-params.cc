@@ -17,6 +17,10 @@
 /// PERFORMANCE OF THIS SOFTWARE.
 
 #include <inttypes.h>
+#include <cmath>
+#include <fstream>
+#include <regex>
+#include <set>
 #include <utility>
 
 #include "ns3/command-line.h"
@@ -70,6 +74,10 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   std::string optRoutingProtocol = "dsdv";
   double optWifiRadius = 100.0_meters;
   std::string optRadioModel = "disk";
+
+  // Mobility model; "community" is the partitioned RHPMAN paper setup.
+  std::string optMobilityModel = "community";
+  std::string optMobilityTrace = "";
 
   // RHPMAN app parameters.
   double optCarryingThreshold = 0.6;
@@ -255,9 +263,20 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   cmd.AddValue("wifiRadius", "The radius of connectivity for each node in meters", optWifiRadius);
   cmd.AddValue(
       "radioModel",
-      "Radio propagation model; 'disk' (ideal disk of wifiRadius) or 'ns3' (ns-3 default "
-      "LogDistance loss with the wifiRadius cutoff)",
+      "Radio propagation model; 'disk' (ideal disk of wifiRadius), 'ns3' (ns-3 default "
+      "LogDistance loss with the wifiRadius cutoff) or 'realistic' (802.11n 2.4 GHz, 3GPP UMi "
+      "street canyon loss with shadowing, no cutoff; wifiRadius is ignored)",
       optRadioModel);
+  cmd.AddValue(
+      "mobilityModel",
+      "Node mobility; 'community' (partition-bound random walk plus travellers, as in the paper), "
+      "'trace' (ns-2 trace from mobilityTrace), 'gauss-markov' or 'steady-state-rwp' (whole "
+      "area, speeds from pbnVelocityMin/pbnVelocityMax)",
+      optMobilityModel);
+  cmd.AddValue(
+      "mobilityTrace",
+      "Path to an ns-2 format mobility trace (used when mobilityModel is 'trace')",
+      optMobilityTrace);
   // cmd.AddValue("animationXml", "Output file path for NetAnim trace file",
   // animationTraceFilePath);
   cmd.Parse(argc, argv);
@@ -332,12 +351,35 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
     return std::pair<SimulationParameters, bool>(result, false);
   }
 
-  if (optRadioModel != "disk" && optRadioModel != "ns3") {
+  if (optRadioModel != "disk" && optRadioModel != "ns3" && optRadioModel != "realistic") {
     std::cerr << "Unrecognized radio model '" + optRadioModel + "'." << std::endl;
     return std::pair<SimulationParameters, bool>(result, false);
   }
 
-  if (optNodesPerPartition * optCols * optRows > optTotalNodes) {
+  if (optMobilityModel != "community" && optMobilityModel != "trace" &&
+      optMobilityModel != "gauss-markov" && optMobilityModel != "steady-state-rwp") {
+    std::cerr << "Unrecognized mobility model '" + optMobilityModel + "'." << std::endl;
+    return std::pair<SimulationParameters, bool>(result, false);
+  }
+
+  if (optMobilityModel == "trace") {
+    std::string error;
+    if (!validateNs2Trace(optMobilityTrace, optTotalNodes, error)) {
+      std::cerr << "Invalid mobility trace: " << error << std::endl;
+      return std::pair<SimulationParameters, bool>(result, false);
+    }
+  }
+
+  if ((optMobilityModel == "gauss-markov" || optMobilityModel == "steady-state-rwp") &&
+      (optPbnVelocityMin <= 0 || optPbnVelocityMin > optPbnVelocityMax)) {
+    std::cerr << "The " << optMobilityModel
+              << " mobility model needs 0 < pbnVelocityMin <= pbnVelocityMax" << std::endl;
+    return std::pair<SimulationParameters, bool>(result, false);
+  }
+
+  // Partitions only exist for the community model; the other models ignore
+  // the grid and move every node over the whole area.
+  if (optMobilityModel == "community" && optNodesPerPartition * optCols * optRows > optTotalNodes) {
     std::cerr << "Too few nodes (" << optTotalNodes << ") to populate all " << optCols * optRows
               << " partitions with " << optNodesPerPartition << " nodes." << std::endl;
     return std::pair<SimulationParameters, bool>(result, false);
@@ -366,7 +408,9 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   result.totalNodes = optTotalNodes;
   result.dataOwners = std::round(optTotalNodes * (optPercentageDataOwners / 100.0));
 
-  result.travellerNodes = optTotalNodes - (optNodesPerPartition * (optRows * optCols));
+  result.travellerNodes = optMobilityModel == "community"
+                              ? optTotalNodes - (optNodesPerPartition * (optRows * optCols))
+                              : 0;
   result.travellerVelocity = travellerVelocityGenerator;
   result.travellerDirectionChangePeriod = Seconds(optTravellerWalkTime);
   result.travellerDirectionChangeDistance = optTravellerWalkDistance;
@@ -379,6 +423,11 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   result.routingProtocol = routingType;
   result.wifiRadius = optWifiRadius;
   result.radioModel = optRadioModel;
+  result.mobilityModel = optMobilityModel;
+  result.mobilityTrace = optMobilityTrace;
+  // 3GPP TR 38.901 models need a real antenna height (UT 1.5 m); the paper
+  // radios keep every node at z = 0 so their results are unchanged.
+  result.nodeHeight = optRadioModel == "realistic" ? 1.5 : 0.0;
   result.carryingThreshold = optCarryingThreshold;
   result.forwardingThreshold = optForwardingThreshold;
   result.neighborhoodSize = optNeighborhoodSize;
@@ -414,5 +463,41 @@ std::pair<SimulationParameters, bool> SimulationParameters::parse(int argc, char
   result.netanimTraceFilePath = animationTraceFilePath;
 
   return std::pair<SimulationParameters, bool>(result, ok);
+}
+
+bool validateNs2Trace(const std::string& path, uint32_t totalNodes, std::string& error) {
+  if (path.empty()) {
+    error = "mobilityTrace must be set when mobilityModel is 'trace'";
+    return false;
+  }
+  std::ifstream file(path);
+  if (!file.is_open()) {
+    error = "cannot open '" + path + "'";
+    return false;
+  }
+
+  // Initial positions look like: $node_(12) set X_ 151.05
+  // (timed "$ns_ at ..." lines do not count as initial positions).
+  static const std::regex initial(R"(^\s*\$node_\((\d+)\)\s+set\s+([XY])_\s)");
+  std::set<uint32_t> haveX;
+  std::set<uint32_t> haveY;
+  std::string line;
+  std::smatch match;
+  while (std::getline(file, line)) {
+    if (std::regex_search(line, match, initial)) {
+      uint64_t id = std::stoull(match[1].str());
+      if (id >= totalNodes) continue;
+      (match[2].str() == "X" ? haveX : haveY).insert(static_cast<uint32_t>(id));
+    }
+  }
+
+  if (haveX.size() < totalNodes || haveY.size() < totalNodes) {
+    error = "'" + path + "' sets an initial position for only " +
+            std::to_string(std::min(haveX.size(), haveY.size())) + " of the " +
+            std::to_string(totalNodes) + " nodes (ids 0.." + std::to_string(totalNodes - 1) +
+            " need both X_ and Y_)";
+    return false;
+  }
+  return true;
 }
 }  // namespace rhpman

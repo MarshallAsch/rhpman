@@ -23,6 +23,8 @@
 
 #include "ns3/animation-interface.h"
 #include "ns3/aodv-helper.h"
+#include "ns3/box.h"
+#include "ns3/channel-condition-model.h"
 #include "ns3/command-line.h"
 #include "ns3/config.h"
 #include "ns3/core-module.h"
@@ -36,13 +38,20 @@
 #include "ns3/log.h"
 #include "ns3/mobility-helper.h"
 #include "ns3/mobility-model.h"
+#include "ns3/multi-model-spectrum-channel.h"
 #include "ns3/netanim-module.h"
 #include "ns3/node-container.h"
+#include "ns3/ns2-mobility-helper.h"
 #include "ns3/nstime.h"
 #include "ns3/object.h"
+#include "ns3/pointer.h"
+#include "ns3/propagation-delay-model.h"
 #include "ns3/random-variable-stream.h"
 #include "ns3/random-walk-2d-mobility-model.h"
 #include "ns3/rng-seed-manager.h"
+#include "ns3/spectrum-wifi-helper.h"
+#include "ns3/string.h"
+#include "ns3/three-gpp-propagation-loss-model.h"
 #include "ns3/wifi-phy.h"
 #include "ns3/wifi-standards.h"
 #include "ns3/yans-wifi-helper.h"
@@ -50,7 +59,7 @@
 #include "ns3/energy-module.h"
 #include "ns3/wifi-radio-energy-model-helper.h"
 
-//#include "logging.h"
+// #include "logging.h"
 #include "ns3/data-access-helper.h"
 #include "ns3/rhpman-helper.h"
 #include "ns3/rhpman-stats.h"
@@ -76,7 +85,8 @@ void setupTravellerNodes(const SimulationParameters& params, NodeContainer& node
 
   MobilityHelper travellerMobilityHelper;
 
-  travellerMobilityHelper.SetPositionAllocator(params.area.getRandomRectanglePositionAllocator());
+  travellerMobilityHelper.SetPositionAllocator(
+      params.area.getRandomRectanglePositionAllocator(params.nodeHeight));
   travellerMobilityHelper.SetMobilityModel(
       "ns3::RandomWalk2dMobilityModel",
       "Bounds",
@@ -114,7 +124,8 @@ void setupPbNodes(const SimulationParameters& params, NodeContainer& nodes) {
 
     auto distance = std::min(partition.deltaX(), partition.deltaY());
 
-    mobilityHelper.SetPositionAllocator(partition.getRandomRectanglePositionAllocator());
+    mobilityHelper.SetPositionAllocator(
+        partition.getRandomRectanglePositionAllocator(params.nodeHeight));
     mobilityHelper.SetMobilityModel(
         "ns3::RandomWalk2dMobilityModel",
         "Bounds",
@@ -131,6 +142,150 @@ void setupPbNodes(const SimulationParameters& params, NodeContainer& nodes) {
 
     nodes.Add(nodeContainer);
   }
+}
+
+/// \brief Creates all the nodes and gives them a mobility model that covers
+///     the whole simulation area (every mobilityModel except "community").
+///     There are no partitions or travellers in these models.
+///
+/// \param params Simulation parameters.
+/// \param nodes The container to add the new nodes to.
+void setupWholeAreaNodes(const SimulationParameters& params, NodeContainer& nodes) {
+  NodeContainer created;
+  created.Create(params.totalNodes);
+  const double z = params.nodeHeight;
+
+  if (params.mobilityModel == "trace") {
+    NS_LOG_UNCOND("Loading ns-2 mobility trace " << params.mobilityTrace << "...");
+    // Trace node id i drives the i-th node of the container.
+    Ns2MobilityHelper ns2(params.mobilityTrace);
+    ns2.Install(created.Begin(), created.End());
+    // Traces are usually 2D (Z_ 0); raise the antennas to the radio's height.
+    // setdest keeps the current z, so this holds for the whole run.
+    if (z != 0.0) {
+      for (auto it = created.Begin(); it != created.End(); ++it) {
+        Ptr<MobilityModel> mobility = (*it)->GetObject<MobilityModel>();
+        Vector pos = mobility->GetPosition();
+        mobility->SetPosition(Vector(pos.x, pos.y, z));
+      }
+    }
+  } else if (params.mobilityModel == "gauss-markov") {
+    NS_LOG_UNCOND("Setting up Gauss-Markov node mobility models...");
+    MobilityHelper mobilityHelper;
+    mobilityHelper.SetPositionAllocator(params.area.getRandomRectanglePositionAllocator(z));
+    // Mean speed per node ~ U(pbnVelocityMin, pbnVelocityMax) (1-10 m/s by default),
+    // updated every second with memory alpha = 0.85. The pitch is fixed at 0
+    // so the nodes stay at the antenna height.
+    mobilityHelper.SetMobilityModel(
+        "ns3::GaussMarkovMobilityModel",
+        "Bounds",
+        BoxValue(
+            Box(params.area.minX(),
+                params.area.maxX(),
+                params.area.minY(),
+                params.area.maxY(),
+                z,
+                z)),
+        "TimeStep",
+        TimeValue(Seconds(1)),
+        "Alpha",
+        DoubleValue(0.85),
+        "MeanVelocity",
+        PointerValue(params.pbnVelocity),
+        "MeanDirection",
+        StringValue("ns3::UniformRandomVariable[Min=0|Max=6.283185307]"),
+        "MeanPitch",
+        StringValue("ns3::ConstantRandomVariable[Constant=0.0]"),
+        "NormalVelocity",
+        StringValue("ns3::NormalRandomVariable[Mean=0.0|Variance=1.0|Bound=2.0]"),
+        "NormalDirection",
+        StringValue("ns3::NormalRandomVariable[Mean=0.0|Variance=0.2|Bound=0.4]"),
+        "NormalPitch",
+        StringValue("ns3::NormalRandomVariable[Mean=0.0|Variance=0.0|Bound=0.0]"));
+    mobilityHelper.Install(created);
+  } else if (params.mobilityModel == "steady-state-rwp") {
+    NS_LOG_UNCOND("Setting up steady-state random waypoint node mobility models...");
+    // The model draws its own (steady-state) initial positions and speeds.
+    MobilityHelper mobilityHelper;
+    mobilityHelper.SetMobilityModel(
+        "ns3::SteadyStateRandomWaypointMobilityModel",
+        "MinSpeed",
+        DoubleValue(params.pbnVelocity->GetMin()),
+        "MaxSpeed",
+        DoubleValue(params.pbnVelocity->GetMax()),
+        "MinPause",
+        DoubleValue(0.0),
+        "MaxPause",
+        DoubleValue(30.0),
+        "MinX",
+        DoubleValue(params.area.minX()),
+        "MaxX",
+        DoubleValue(params.area.maxX()),
+        "MinY",
+        DoubleValue(params.area.minY()),
+        "MaxY",
+        DoubleValue(params.area.maxY()),
+        "Z",
+        DoubleValue(z));
+    mobilityHelper.Install(created);
+  } else {
+    NS_FATAL_ERROR("Unknown mobility model " << params.mobilityModel);
+  }
+
+  nodes.Add(created);
+}
+
+/// \brief Installs the "realistic" radio: 802.11n (HT) on 2.4 GHz channel 6
+///     with a SpectrumWifiPhy and a 3GPP TR 38.901 UMi street canyon
+///     propagation loss (LOS/NLOS + log-normal shadowing), no range cutoff.
+///
+/// \param nodes The nodes to install the wifi devices on.
+/// \return The installed devices.
+NetDeviceContainer setupRealisticWifi(NodeContainer& nodes) {
+  const double frequency = 2.437e9;  // 2.4 GHz channel 6
+
+  // LOS/NLOS state per link (TR 38.901 Table 7.4.2-1, UMi). Redrawn every
+  // 10 s, roughly the time a pedestrian needs to cross the 50 m LOS
+  // correlation distance of UMi (TR 38.901 Table 7.6.3.1-2); 0 would freeze
+  // the state of each link for the whole simulation.
+  Ptr<ThreeGppUmiStreetCanyonChannelConditionModel> condition =
+      CreateObject<ThreeGppUmiStreetCanyonChannelConditionModel>();
+  condition->SetAttribute("UpdatePeriod", TimeValue(Seconds(10)));
+
+  Ptr<ThreeGppUmiStreetCanyonPropagationLossModel> loss =
+      CreateObject<ThreeGppUmiStreetCanyonPropagationLossModel>();
+  loss->SetAttribute("Frequency", DoubleValue(frequency));
+  loss->SetAttribute("ShadowingEnabled", BooleanValue(true));
+  loss->SetAttribute("ChannelConditionModel", PointerValue(condition));
+
+  Ptr<MultiModelSpectrumChannel> channel = CreateObject<MultiModelSpectrumChannel>();
+  channel->AddPropagationLossModel(loss);
+  channel->SetPropagationDelayModel(CreateObject<ConstantSpeedPropagationDelayModel>());
+
+  SpectrumWifiPhyHelper wifiPhy;
+  wifiPhy.SetPcapDataLinkType(WifiPhyHelper::DLT_IEEE802_11_RADIO);
+  wifiPhy.SetChannel(channel);
+  wifiPhy.Set("ChannelSettings", StringValue("{6, 20, BAND_2_4GHZ, 0}"));
+  // Typical smartphone 2.4 GHz output power (~63 mW), isotropic 0 dBi antenna.
+  wifiPhy.Set("TxPowerStart", DoubleValue(18.0));
+  wifiPhy.Set("TxPowerEnd", DoubleValue(18.0));
+  // Work around an ns-3.49 bug: a signal below RxSensitivity that arrives
+  // while a DSSS PHY header is being decoded resets the CCA state to IDLE and
+  // the next preamble trips NS_ASSERT(!m_currentEvent) in PhyEntity. With a
+  // sensitivity below any possible received power every signal takes the
+  // normal preamble path instead; whether a frame is received is still decided
+  // by the -82 dBm / 4 dB preamble detection threshold and the SINR, so
+  // reception and interference are modelled the same way.
+  wifiPhy.Set("RxSensitivity", DoubleValue(-200.0));
+
+  WifiMacHelper wifiMac;
+  wifiMac.SetType("ns3::AdhocWifiMac");
+
+  WifiHelper wifi;
+  wifi.SetStandard(WIFI_STANDARD_80211n);
+  wifi.SetRemoteStationManager("ns3::MinstrelHtWifiManager");
+
+  return wifi.Install(wifiPhy, wifiMac, nodes);
 }
 
 void resetStats(Stats stats) {
@@ -158,49 +313,59 @@ int main(int argc, char* argv[]) {
   NodeContainer allAdHocNodes;
   NS_LOG_DEBUG("Simulation running over area: " << params.area);
 
-  // Set up the traveller nodes.
-  // Travellers can move across the whole simulation space.
-  setupTravellerNodes(params, allAdHocNodes);
+  if (params.mobilityModel == "community") {
+    // Set up the traveller nodes.
+    // Travellers can move across the whole simulation space.
+    setupTravellerNodes(params, allAdHocNodes);
 
-  // Set up the partition-bound nodes.
-  // Partition-bound nodes can only move within their grid.
-  setupPbNodes(params, allAdHocNodes);
-
-  NS_LOG_UNCOND("Setting up wireless devices for all nodes...");
-  YansWifiPhyHelper wifiPhy;
-  wifiPhy.SetPcapDataLinkType(YansWifiPhyHelper::DLT_IEEE802_11_RADIO);
-
-  // radioModel "disk" (default) starts from an empty channel helper. YansWifiChannelHelper::Default()
-  // (radioModel "ns3") also adds a LogDistancePropagationLossModel. Chained with the range model
-  // below its ~107 dB loss at 100m puts the signal under the -82 dBm preamble detection threshold
-  // the PHY uses since ns-3.33, which shrinks the usable radio range to ~50m.
-  YansWifiChannelHelper wifiChannel;
-  if (params.radioModel == "ns3") {
-    wifiChannel = YansWifiChannelHelper::Default();
+    // Set up the partition-bound nodes.
+    // Partition-bound nodes can only move within their grid.
+    setupPbNodes(params, allAdHocNodes);
   } else {
-    wifiChannel.SetPropagationDelay("ns3::ConstantSpeedPropagationDelayModel");
+    setupWholeAreaNodes(params, allAdHocNodes);
   }
 
-  // Shi and Chen refer to a 100m radius of connectivity for each node.
-  // They do not assume any propagation loss model, so we use a constant
-  // propagation loss model which amounts to having connectivity withing the
-  // radius, and having no connectivity outside the radius.
-  wifiChannel.AddPropagationLoss(
-      "ns3::RangePropagationLossModel",
-      "MaxRange",
-      DoubleValue(params.wifiRadius));
+  NS_LOG_UNCOND("Setting up wireless devices for all nodes...");
+  NetDeviceContainer adhocDevices;
+  if (params.radioModel == "realistic") {
+    adhocDevices = setupRealisticWifi(allAdHocNodes);
+  } else {
+    YansWifiPhyHelper wifiPhy;
+    wifiPhy.SetPcapDataLinkType(YansWifiPhyHelper::DLT_IEEE802_11_RADIO);
 
-  wifiPhy.SetChannel(wifiChannel.Create());
+    // radioModel "disk" (default) starts from an empty channel helper.
+    // YansWifiChannelHelper::Default() (radioModel "ns3") also adds a
+    // LogDistancePropagationLossModel. Chained with the range model below its ~107 dB loss at 100m
+    // puts the signal under the -82 dBm preamble detection threshold the PHY uses since ns-3.33,
+    // which shrinks the usable radio range to ~50m.
+    YansWifiChannelHelper wifiChannel;
+    if (params.radioModel == "ns3") {
+      wifiChannel = YansWifiChannelHelper::Default();
+    } else {
+      wifiChannel.SetPropagationDelay("ns3::ConstantSpeedPropagationDelayModel");
+    }
 
-  WifiMacHelper wifiMac;
-  wifiMac.SetType("ns3::AdhocWifiMac");
+    // Shi and Chen refer to a 100m radius of connectivity for each node.
+    // They do not assume any propagation loss model, so we use a constant
+    // propagation loss model which amounts to having connectivity withing the
+    // radius, and having no connectivity outside the radius.
+    wifiChannel.AddPropagationLoss(
+        "ns3::RangePropagationLossModel",
+        "MaxRange",
+        DoubleValue(params.wifiRadius));
 
-  WifiHelper wifi;
-  wifi.SetStandard(WIFI_STANDARD_80211b);
+    wifiPhy.SetChannel(wifiChannel.Create());
 
-  NS_LOG_UNCOND("Assigning MAC addresses in ad-hoc mode...");
-  NetDeviceContainer adhocDevices = wifi.Install(wifiPhy, wifiMac, allAdHocNodes);
-  // wifiPhy.EnablePcap("rhpman", adhocDevices);
+    WifiMacHelper wifiMac;
+    wifiMac.SetType("ns3::AdhocWifiMac");
+
+    WifiHelper wifi;
+    wifi.SetStandard(WIFI_STANDARD_80211b);
+
+    NS_LOG_UNCOND("Assigning MAC addresses in ad-hoc mode...");
+    adhocDevices = wifi.Install(wifiPhy, wifiMac, allAdHocNodes);
+    // wifiPhy.EnablePcap("rhpman", adhocDevices);
+  }
 
   /** Energy Model **/
   /***************************************************************************/

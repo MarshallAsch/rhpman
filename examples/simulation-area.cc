@@ -93,8 +93,8 @@ ns3::Ptr<ns3::GridPositionAllocator> SimulationArea::getGridPositionAllocator() 
   return alloc;
 }
 
-ns3::Ptr<ns3::RandomRectanglePositionAllocator> SimulationArea::
-    getRandomRectanglePositionAllocator() const {
+ns3::Ptr<ns3::RandomRectanglePositionAllocator> SimulationArea::getRandomRectanglePositionAllocator(
+    double z) const {
   ns3::Ptr<ns3::UniformRandomVariable> x = ns3::CreateObject<ns3::UniformRandomVariable>();
   x->SetAttribute("Min", ns3::DoubleValue(this->minX()));
   x->SetAttribute("Max", ns3::DoubleValue(this->maxX()));
@@ -106,6 +106,7 @@ ns3::Ptr<ns3::RandomRectanglePositionAllocator> SimulationArea::
   auto alloc = ns3::CreateObject<ns3::RandomRectanglePositionAllocator>();
   alloc->SetX(x);
   alloc->SetY(y);
+  alloc->SetZ(z);
   return alloc;
 }
 

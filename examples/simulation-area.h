@@ -74,8 +74,10 @@ class SimulationArea {
   /// \brief Get a Random Box Position Allocation which is compatible with
   ///     random walk mobility models.
   ///
+  /// \param z The fixed height (z coordinate) of the allocated positions.
   /// \return ns3::Ptr<ns3::RandomRectanglePositionAllocator>
-  ns3::Ptr<ns3::RandomRectanglePositionAllocator> getRandomRectanglePositionAllocator() const;
+  ns3::Ptr<ns3::RandomRectanglePositionAllocator> getRandomRectanglePositionAllocator(
+      double z = 0.0) const;
 
   std::string toString() const;
 

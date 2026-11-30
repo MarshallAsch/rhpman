@@ -112,6 +112,62 @@ is an ideal disk: full connectivity within `--wifiRadius`, none beyond it, as
 in the RHPMAN paper. `ns3` uses ns-3's default `LogDistance` propagation loss
 with the `--wifiRadius` cutoff on top; on ns-3.49 this limits the usable range
 to roughly 51 m because of the -82 dBm preamble detection threshold.
+`realistic` is a pedestrian/handset radio: 802.11n (HT) ad-hoc on 2.4 GHz
+channel 6 (20 MHz) using `SpectrumWifiPhy` on a `MultiModelSpectrumChannel`,
+18 dBm transmit power, `MinstrelHt` rate control and the 3GPP TR 38.901 UMi
+street canyon path loss (`ThreeGppUmiStreetCanyonPropagationLossModel`) with
+LOS/NLOS states (redrawn every 10 s per link) and log-normal shadowing. All
+antennas are 1.5 m above the ground. There is no range cutoff, so
+`--wifiRadius` is ignored. A link works when the received power is above the
+-82 dBm preamble detection threshold: the median 1-hop range is about 85 m,
+and with shadowing ~91% of links work at 50 m, ~56% at 80 m, ~35% at 100 m and
+~8% at 150 m.
+
+| `--radioModel` | PHY / standard | Propagation | Range |
+| --- | --- | --- | --- |
+| `disk` (default) | Yans, 802.11b | none, hard cutoff | `--wifiRadius` (100 m) |
+| `ns3` | Yans, 802.11b | LogDistance + cutoff | ~51 m |
+| `realistic` | Spectrum, 802.11n 2.4 GHz | 3GPP UMi street canyon + shadowing | ~84 m median |
+
+The `--mobilityModel` parameter selects how nodes move.
+
+| `--mobilityModel` | Description |
+| --- | --- |
+| `community` (default) | The RHPMAN paper setup: `--gridRows` x `--gridCols` partitions with `--partitionNodes` nodes random-walking inside each, plus travellers random-walking the whole area. |
+| `gauss-markov` | `GaussMarkovMobilityModel` over the whole area. Each node's mean speed is drawn from U(`--pbnVelocityMin`, `--pbnVelocityMax`) (1-10 m/s by default), updated every 1 s with memory alpha = 0.85, speed noise N(0, 1) bounded to +-2 m/s, direction noise N(0, 0.2) bounded to +-0.4 rad. |
+| `steady-state-rwp` | `SteadyStateRandomWaypointMobilityModel` over the whole area, speeds U(`--pbnVelocityMin`, `--pbnVelocityMax`), pauses U(0, 30) s, starting in the steady state. |
+| `trace` | Replays the ns-2 mobility trace given with `--mobilityTrace=<path>` through `Ns2MobilityHelper`. Trace node `i` drives simulation node `i`; the trace must set an initial `X_` and `Y_` for every node `0 .. totalNodes-1`. |
+
+Partitions and travellers only exist for `community`; the other models ignore
+`--gridRows`, `--gridCols`, `--partitionNodes` and the traveller parameters.
+Nothing else in the module depends on partitions (data owners are picked at
+random from all nodes).
+
+### Human mobility traces with BonnMotion
+
+[BonnMotion](https://sys.cs.uos.de/bonnmotion/) can generate SLAW and SMOOTH
+human mobility traces and export them to the ns-2 format.
+`scripts/gen-bonnmotion-trace.sh [output-dir] [seed]` runs the following
+commands (160 nodes, 1000 x 1000 m, 2400 s) when `bm` is on the `PATH`:
+
+```sh
+bm -f slaw-160 SLAW -n 160 -x 1000 -y 1000 -d 2400 -R 7 \
+   -w 1000 -p 10 -P 50 -b 1 -h 0.75 -l 3 -r 50 -Q 5 -W 5
+bm -f smooth-160 SMOOTH -n 160 -x 1000 -y 1000 -d 2400 -R 7 \
+   -g 100 -h 30 -k 1.45 -l 1 -m 1000 -o 1.5 -p 10 -q 600
+bm NSFile -f slaw-160 -b     # -> slaw-160.ns_movements
+bm NSFile -f smooth-160 -b   # -> smooth-160.ns_movements
+```
+
+`-b` stops `NSFile` adding its default 10 m border around the area. Then run:
+
+```sh
+./ns3 run 'rhpman-example --mobilityModel=trace --mobilityTrace=/abs/path/slaw-160.ns_movements'
+```
+
+`test/data/smoke-trace-160.ns_movements` is a small hand-made trace (grid
+start, slow walks between grid points) used only by the unit tests and as a
+smoke test. It is not a human mobility model; do not use it for results.
 
 You can view an animation of the simulation using `NetAnim`, which is
 available from https://gitlab.com/nsnam/netanim. To do so, run the following:

@@ -7,6 +7,8 @@ build_lib_example(
   LIBRARIES_TO_LINK
     ${librhpman}
     ${libnetanim}
+    ${libspectrum}
+    ${libpropagation}
 )
 
 set(rhpman_test_examples
